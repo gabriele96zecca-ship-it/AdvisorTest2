@@ -1,0 +1,66 @@
+name: Calcola e pubblica
+description: Scarica i dati, calcola i pronostici, pubblica la pagina e manda gli avvisi
+inputs:
+  telegram_token:
+    description: Token del bot (facoltativo)
+    default: ""
+  telegram_chat_id:
+    description: Codice della chat (facoltativo)
+    default: ""
+  football_api_key:
+    description: Chiave football-data.org (facoltativa)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: requirements-server.txt
+    - shell: bash
+      run: pip install -q -r requirements-server.txt
+
+    - name: Recupera l'archivio dell'ultima esecuzione
+      uses: actions/cache@v6
+      with:
+        path: data/giornata.db
+        key: archivio-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: archivio-
+
+    - name: Scarica i dati e calcola
+      shell: bash
+      run: python pubblica.py
+      env:
+        FOOTBALL_API_KEY: ${{ inputs.football_api_key }}
+
+    - name: Salva i pronostici registrati
+      shell: bash
+      run: |
+        mkdir -p storico && touch storico/pronostici.csv
+        git add storico
+        if ! git diff --cached --quiet; then
+          git config user.name pronostici
+          git config user.email pronostici@users.noreply.github.com
+          git commit -qm "Pronostici registrati"
+          git pull -q --rebase
+          git push -q
+        fi
+
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        path: sito
+    - id: pagina
+      uses: actions/deploy-pages@v5
+
+    - name: Avvisi Telegram
+      shell: bash
+      run: python pubblica.py --avvisa
+      env:
+        TELEGRAM_TOKEN: ${{ inputs.telegram_token }}
+        TELEGRAM_CHAT_ID: ${{ inputs.telegram_chat_id }}
+        PAGINA: ${{ steps.pagina.outputs.page_url }}
+
+    - name: Indirizzo della pagina
+      shell: bash
+      run: echo "### Pronostici online - ${{ steps.pagina.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
