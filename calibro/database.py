@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS results (
   home_goals INTEGER NOT NULL CHECK (home_goals >= 0),
   away_goals INTEGER NOT NULL CHECK (away_goals >= 0),
   B365H REAL, B365D REAL, B365A REAL, B365_O25 REAL, B365_U25 REAL,
-  source TEXT, updated_at TEXT,
+  source TEXT, updated_at TEXT, home_sot INTEGER, away_sot INTEGER,
   PRIMARY KEY (league, season, home_team, away_team));
 CREATE TABLE IF NOT EXISTS fixtures (
   league TEXT NOT NULL, season TEXT NOT NULL,
@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS update_log (
 """
 
 
+_ODDS = ("B365H", "B365D", "B365A", "B365_O25", "B365_U25")
+_SOT = ("home_sot", "away_sot")
+
+
 @contextmanager
 def connect(path: Path | str | None = None):
     path = Path(path or DB_PATH)
@@ -46,6 +50,10 @@ def connect(path: Path | str | None = None):
     con.row_factory = sqlite3.Row
     try:
         con.executescript(SCHEMA)
+        have = {r["name"] for r in con.execute("PRAGMA table_info(results)")}
+        for c in _SOT:                      # archivi creati prima dei tiri in porta
+            if c not in have:
+                con.execute(f"ALTER TABLE results ADD COLUMN {c} INTEGER")
         with con:          # commit se va tutto bene, rollback se c'e' un errore
             yield con
     finally:
@@ -73,25 +81,23 @@ def backup(path: Path | str | None = None) -> Path | None:
     return dest
 
 
-_ODDS = ("B365H", "B365D", "B365A", "B365_O25", "B365_U25")
-
-
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
 def upsert_results(con, rows: list[dict]) -> int:
     """football-data.co.uk ha la precedenza: le fonti di riserva non lo sovrascrivono."""
+    extra = _ODDS + _SOT
     sql = f"""INSERT INTO results (league, season, home_team, away_team, date, home_goals, away_goals,
-        {', '.join(_ODDS)}, source, updated_at)
+        {', '.join(extra)}, source, updated_at)
       VALUES (:league, :season, :home_team, :away_team, :date, :home_goals, :away_goals,
-        {', '.join(':' + c for c in _ODDS)}, :source, :now)
+        {', '.join(':' + c for c in extra)}, :source, :now)
       ON CONFLICT (league, season, home_team, away_team) DO UPDATE SET
         date = excluded.date, home_goals = excluded.home_goals, away_goals = excluded.away_goals,
-        {', '.join(f'{c} = COALESCE(excluded.{c}, {c})' for c in _ODDS)},
+        {', '.join(f'{c} = COALESCE(excluded.{c}, {c})' for c in extra)},
         source = excluded.source, updated_at = excluded.updated_at
       WHERE excluded.source = 'football-data.co.uk' OR results.source <> 'football-data.co.uk'"""
-    blank = dict.fromkeys(_ODDS)
+    blank = dict.fromkeys(extra)
     con.executemany(sql, [{**blank, **r, "now": _now()} for r in rows])
     return len(rows)
 
@@ -141,8 +147,9 @@ def get_upcoming_matches(league: str, path=None) -> pd.DataFrame:
 
 
 def count_results(league: str, season: str, path=None) -> int:
+    """Partite complete di tiri in porta: sotto 300 la stagione va riscaricata."""
     with connect(path) as con:
-        return con.execute("SELECT COUNT(*) FROM results WHERE league=? AND season=?",
+        return con.execute("SELECT COUNT(home_sot) FROM results WHERE league=? AND season=?",
                            (league, season)).fetchone()[0]
 
 
@@ -156,5 +163,5 @@ def integrity_report(path=None) -> pd.DataFrame:
     with connect(path) as con:
         return pd.read_sql_query(
             """SELECT league, season, COUNT(*) AS partite, COUNT(DISTINCT home_team) AS squadre,
-                      SUM(B365H IS NOT NULL) AS con_quote_B365, MIN(date) AS prima, MAX(date) AS ultima
+                      SUM(B365H IS NOT NULL) AS con_quote_B365, COUNT(home_sot) AS con_tiri, MIN(date) AS prima, MAX(date) AS ultima
                FROM results GROUP BY league, season ORDER BY league, season""", con)

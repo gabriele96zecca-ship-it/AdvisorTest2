@@ -11,11 +11,11 @@ import re
 import unicodedata
 
 LEAGUES = {
-    "I1": {"name": "Serie A", "fdorg": "SA", "of": "it.1", "tz": "Europe/Rome"},
-    "E0": {"name": "Premier League", "fdorg": "PL", "of": "en.1", "tz": "Europe/London"},
-    "SP1": {"name": "La Liga", "fdorg": "PD", "of": "es.1", "tz": "Europe/Madrid"},
-    "D1": {"name": "Bundesliga", "fdorg": "BL1", "of": "de.1", "tz": "Europe/Berlin"},
-    "F1": {"name": "Ligue 1", "fdorg": "FL1", "of": "fr.1", "tz": "Europe/Paris"},
+    "I1": {"name": "Serie A", "fdorg": "SA", "of": "it.1", "ds": "serie-a", "tz": "Europe/Rome"},
+    "E0": {"name": "Premier League", "fdorg": "PL", "of": "en.1", "ds": "premier-league", "tz": "Europe/London"},
+    "SP1": {"name": "La Liga", "fdorg": "PD", "of": "es.1", "ds": "la-liga", "tz": "Europe/Madrid"},
+    "D1": {"name": "Bundesliga", "fdorg": "BL1", "of": "de.1", "ds": "bundesliga", "tz": "Europe/Berlin"},
+    "F1": {"name": "Ligue 1", "fdorg": "FL1", "of": "fr.1", "ds": "ligue-1", "tz": "Europe/Paris"},
 }
 
 # nome ufficiale -> altri modi in cui viene scritto

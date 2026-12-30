@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nome">Giornata</string>
+    <string name="pagina">https://gabriele96zecca-ship-it.github.io/AdvisorTest2/</string>
+    <string name="riprova">Riprova</string>
+    <string name="senza_rete">Non riesco a scaricare i pronostici.\n\nControlla la connessione e riprova.</string>
+    <string name="non_online">La pagina dei pronostici non è online.\n\nSe la repository GitHub è diventata privata, la pagina è stata spenta: rimettila pubblica e riprova.</string>
+    <color name="barra">#07402A</color>
+    <color name="campo">#0A5C36</color>
+    <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/campo</item>
+        <item name="android:colorAccent">@color/campo</item>
+        <item name="android:statusBarColor">@color/barra</item>
+        <item name="android:navigationBarColor">@color/barra</item>
+        <item name="android:windowBackground">@color/campo</item>
+    </style>
+</resources>

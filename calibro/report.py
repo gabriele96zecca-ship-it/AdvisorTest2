@@ -13,8 +13,8 @@ GROUPS = [("Doppia chance", ("1X", "X2", "12")), ("Goal", ("GG", "NG")),
           ("1.5 gol", ("O1.5", "U1.5")), ("2.5 gol", ("O2.5", "U2.5")), ("3.5 gol", ("O3.5", "U3.5"))]
 
 # Misurato con strumenti/backtest.py su stagioni non usate per la taratura.
-ACCURACY = {"n": 3853, "pick": 73.2, "pick_exp": 72.1, "sign": 52.3, "ou": 57.3, "gg": 55.5,
-            "ev_n": 160, "ev_bets": 177, "ev_roi": -14}
+ACCURACY = {"n": 4258, "pick": 73.9, "pick_exp": 72.1, "sign": 52.5, "ou": 57.2, "gg": 55.8,
+            "ev_n": 160, "ev_bets": 188, "ev_roi": -11}
 
 
 def explain(k: str, home: str, away: str) -> str:
@@ -134,7 +134,7 @@ def body(pred: dict) -> str:
             f'<div class="note">{notes}<p><b>Quanto fidarsi.</b> Nella verifica su {n} partite passate il '
             f'pronostico principale è uscito il {a["pick"]:.0f}% delle volte e il segno secco 1X2 il {a["sign"]:.0f}%. '
             f'Le quote Bet365 restano più precise del modello: sono stime statistiche, non certezze.</p>'
-            f'<p>Dati: football-data.co.uk, football-data.org, openfootball.</p></div></div>')
+            f'<p>Dati: football-data.co.uk, football-datasets, football-data.org, openfootball.</p></div></div>')
 
 
 def page(pred: dict) -> str:

@@ -174,6 +174,30 @@ class Motore(unittest.TestCase):
         self.assertTrue(p["warnings"])
         self.assertAlmostEqual(sum(p["probs"][k] for k in "1X2"), 1, places=9)
 
+    def test_tiri_in_porta(self):
+        h = self.hist.assign(home_sot=4.0, away_sot=4.0)
+        t = self.teams[-1]                               # la piu' debole, ma tira tantissimo
+        h.loc[h.home_team == t, "home_sot"] = 10
+        h.loc[h.away_team == t, "away_sot"] = 10
+        att = lambda m: m.beta[2 + m.index[t]]
+        con = engine.fit_league(h, self.teams, "2026-12-29")
+        self.assertGreater(att(con), att(self.model))
+        lh, la = engine.expected_goals(con, self.teams[0], self.teams[1])
+        self.assertTrue(0.3 < lh < 5 and 0.1 < la < 5)
+
+    def test_tiri_mancanti_uguale_a_solo_gol(self):
+        for col in ({}, {"home_sot": None, "away_sot": None}):
+            m = engine.fit_league(self.hist.assign(**col), self.teams, "2026-12-29")
+            np.testing.assert_allclose(m.beta, self.model.beta)
+        h = self.hist.assign(home_sot=5.0, away_sot=np.nan)
+        self.assertTrue(np.isfinite(engine.fit_league(h, self.teams, "2026-12-29").beta).all())
+
+    def test_tiri_non_cambiano_il_totale_dei_gol(self):
+        h = self.hist.assign(home_sot=self.hist.home_goals * 2 + 2, away_sot=self.hist.away_goals * 2 + 2)
+        w, y = np.ones(len(h)), np.full(len(h), 2025)
+        for mixed, real in zip(engine.goals_with_shots(h, w, y, engine.DEFAULT), (h.home_goals, h.away_goals)):
+            self.assertAlmostEqual(mixed.sum(), real.sum(), places=6)
+
     def test_dati_sporchi(self):
         dirty = pd.concat([self.hist, self.hist.head(5), pd.DataFrame(
             {"date": ["boh", "2026-01-01", "2026-01-01"], "home_team": ["A", "A", "A"], "away_team": ["B", "A", "B"],
@@ -209,6 +233,15 @@ class Lettura(unittest.TestCase):
     def test_colonne_in_ordine_diverso(self):
         played, _, _ = src.parse_co_uk("B365A,AwayTeam,FTAG,HomeTeam,FTHG,Date,Div,B365H,B365D\n4,Roma,1,Lazio,2,13/12/26,I1,2,3.5\n")
         self.assertEqual((played[0]["home_team"], played[0]["home_goals"], played[0]["B365H"]), ("Lazio", 2, 2.0))
+
+    def test_lettura_tiri(self):
+        head = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n"
+        rows = src.parse_co_uk(head + "I1,13/12/26,Lazio,Roma,2,1,10,9,5,4\nI1,14/12/26,Milan,Como,0,0,10,9,,4\n")[0]
+        self.assertEqual([(r["home_sot"], r["away_sot"]) for r in rows], [(5, 4), (None, None)])
+        rows = src.parse_datasets("Date,HomeTeam,AwayTeam,FTHG,FTAG,HST,AST\n2026-12-20,Atalanta,Napoli,2,2,4,5\n", "I1", "2627")[0]
+        self.assertEqual((rows[0]["date"], rows[0]["home_sot"], rows[0]["source"]), ("2026-12-20", 4, "football-datasets"))
+        with self.assertRaises(src.SourceError):
+            src.parse_datasets("<html>", "I1", "2627")
 
     def test_file_inatteso(self):
         for bad in ("<html>errore</html>", ""):
@@ -312,6 +345,31 @@ class Archivio(Base):
             db.upsert_results(c, [{**row, "home_goals": 9, "away_goals": 9, "source": "openfootball"}])
         r = db.get_results("I1", self.path).iloc[0]
         self.assertEqual((r.home_goals, r.B365H), (2, 2.1))
+
+    def test_riserva_con_i_tiri(self):
+        ds = [(f"{LEAGUES[lg]['ds']}/season-2627.csv", Resp("Date,HomeTeam,AwayTeam,FTHG,FTAG,HST,AST\n"
+               f"2026-12-20,{TEAMS[lg][2]},{TEAMS[lg][0]},1,0,6,2\n")) for lg in LEAGUES]
+        rep = self.update(web_ok(ds))                      # football-data.co.uk 2627 risponde 404
+        self.assertTrue(next(r for r in rep if r["source"] == "football-datasets 2627")["ok"])
+        r = db.get_results("I1", self.path)
+        self.assertEqual(r[r.season == "2627"].home_sot.tolist(), [6])
+
+    def test_archivio_vecchio_viene_aggiornato_senza_perdere_dati(self):
+        c = sqlite3.connect(self.path)
+        c.execute("""CREATE TABLE results (league TEXT NOT NULL, season TEXT NOT NULL, home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL, date TEXT NOT NULL, home_goals INTEGER NOT NULL, away_goals INTEGER NOT NULL,
+            B365H REAL, B365D REAL, B365A REAL, B365_O25 REAL, B365_U25 REAL, source TEXT, updated_at TEXT,
+            PRIMARY KEY (league, season, home_team, away_team))""")
+        c.execute("INSERT INTO results VALUES ('I1','2627','Roma','Lazio','2026-12-01',2,0,2.1,3,4,NULL,NULL,'football-data.co.uk','x')")
+        c.commit()
+        c.close()
+        r = db.get_results("I1", self.path).iloc[0]
+        self.assertEqual((r.home_goals, r.B365H, r.home_sot), (2, 2.1, None))
+        self.assertEqual(db.count_results("I1", "2627", self.path), 0)      # verra' riscaricata per avere i tiri
+        with db.connect(self.path) as con:
+            db.upsert_results(con, [{"league": "I1", "season": "2627", "home_team": "Roma", "away_team": "Lazio", "home_sot": 7,
+                                     "away_sot": 3, "date": "2026-12-01", "home_goals": 2, "away_goals": 0, "source": "football-datasets"}])
+        self.assertEqual(db.get_results("I1", self.path).iloc[0].source, "football-data.co.uk")
 
     def test_errore_a_meta_scrittura_annulla_tutto(self):
         self.update(web_ok())

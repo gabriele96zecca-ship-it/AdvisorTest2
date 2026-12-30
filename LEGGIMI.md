@@ -49,7 +49,8 @@ In alternativa `app_giornata.py` funziona anche su Streamlit Community Cloud, ch
 
 | Dato | Fonte | Chiave |
 |---|---|---|
-| Risultati e quote Bet365 | football-data.co.uk | no |
+| Risultati, tiri in porta e quote Bet365 | football-data.co.uk | no |
+| Risultati e tiri, se il primo non risponde | football-datasets su GitHub | no |
 | Quote Bet365 del prossimo turno | football-data.co.uk, `fixtures.csv` | no |
 | Calendario | openfootball (date provvisorie, segnate con *) | no |
 | Orari ufficiali | football-data.org | facoltativa |
@@ -69,16 +70,19 @@ Le quote del turno vengono pubblicate di solito il venerdì per il fine settiman
 
 ## Quanto è preciso
 
-Coefficienti scelti sulle stagioni dal 2021/22 al 2023/24, poi verificati su 3.853 partite dal 2024/25 a dicembre 2026:
+Coefficienti scelti sulle stagioni dal 2021/22 al 2023/24, poi verificati su 4.258 partite dal 2024/25 a dicembre 2026:
 
-| Misura | Risultato |
-|---|---|
-| Pronostico principale centrato | 73,2% (previsto 72,1%) |
-| Segno secco 1X2 | 52,3% |
-| Over/Under 2.5 | 57,3% |
-| GG/NG | 55,5% |
+| Misura | Solo gol | Con i tiri in porta |
+|---|---|---|
+| Errore complessivo (più basso è meglio) | 2,3490 | 2,3462 |
+| Pronostico principale centrato | 73,1% | 73,9% |
+| Segno secco 1X2 | 52,4% | 52,5% |
+| Over/Under 2.5 | 57,4% | 57,2% |
+| GG/NG | 55,5% | 55,8% |
 
-Su 160 partite di Serie A 2026/27 le quote Bet365 sono state più precise del modello (errore 0,930 contro 0,947). Puntare 1 euro su ogni EV positivo avrebbe reso -14%. Un EV alto indica più spesso un errore del modello che un'occasione.
+Il guadagno dei tiri in porta è piccolo ma presente in tutte e tre le stagioni (99,7% di probabilità che non sia un caso). I tiri fuori non aiutano e non vengono usati.
+
+Su 160 partite di Serie A 2026/27 le quote Bet365 sono state più precise del modello (errore 0,930 contro 0,946). Puntare 1 euro su ogni EV positivo avrebbe reso -11%. Un EV alto indica più spesso un errore del modello che un'occasione.
 
 L'effetto stagione (`ridge_season`) è stato aggiunto dopo aver visto che nella Serie A 2026/27 si segna molto di più: sulle stagioni di taratura è neutro.
 
@@ -95,7 +99,7 @@ Per rifare la verifica sui tuoi dati: `python strumenti/backtest.py`.
 
 ## Test
 
-`python -m unittest discover test`: 40 prove, senza Internet.
+`python -m unittest discover test`: 46 prove, senza Internet.
 
 ## File
 

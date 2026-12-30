@@ -6,6 +6,8 @@ con ``strumenti/backtest.py`` su stagioni passate, non a occhio):
 1. Forza delle squadre: regressione di Poisson pesata nel tempo
        log(gol casa)      = base + stagione + casa + attacco[casa]   - difesa[ospite]
        log(gol trasferta) = base + stagione        + attacco[ospite] - difesa[casa]
+   Al posto dei gol segnati si usa una miscela: 60% gol veri, 40% gol attesi dai
+   tiri in porta. I gol sono pochi e fortunosi, i tiri dicono di piu' sulla forza.
    Le partite recenti pesano di piu' (dimezzamento ogni ``half_life`` giorni) e
    ogni forza e' tirata verso la media del campionato (``ridge``): con pochi dati
    la squadra e' trattata come "media", non come fortissima o scarsissima.
@@ -36,9 +38,13 @@ FORM_WINDOWS = (10, 5, 3)
 
 @dataclass(frozen=True)
 class Params:
-    half_life: float = 300.0      # giorni
-    ridge: float = 8.0            # freno sulla forza complessiva (attacco + difesa)
-    ridge_goals: float = 40.0     # freno sulla tendenza a fare partite da tanti/pochi gol
+    half_life: float = 240.0      # giorni
+    ridge: float = 3.0            # freno sulla forza complessiva (attacco + difesa)
+    ridge_goals: float = 25.0     # freno sulla tendenza a fare partite da tanti/pochi gol
+    # Quanto contano i tiri in porta rispetto ai gol segnati (0 = solo gol). Tarato sulle
+    # stagioni 2021/22-2023/24: 0.3-0.4 e' il punto migliore, oltre 0.5 peggiora.
+    sot_weight: float = 0.4
+    sot_shrink: float = 1000.0    # tiri "medi" aggiunti alla resa di ogni stagione
     ridge_season: float = 300.0   # freno sull'effetto stagione (annate con piu' o meno gol)
     promoted_att: float = -0.22   # punto di partenza delle neopromosse
     promoted_def: float = -0.20
@@ -123,6 +129,31 @@ def team_form(hist: pd.DataFrame, team: str, avg_home: float, avg_away: float) -
             "exp_n": float(n), "last": letters[-5:]}
 
 
+def goals_with_shots(hist: pd.DataFrame, w: np.ndarray, years: np.ndarray,
+                     params: Params) -> tuple[np.ndarray, np.ndarray]:
+    """Gol 'ripuliti' dalla fortuna: 60% gol veri + 40% gol attesi dai tiri in porta.
+
+    Resa = gol per tiro in porta, calcolata a parte per casa e trasferta e per ogni
+    stagione. Dove i tiri mancano si usano i gol veri.
+    """
+    out = []
+    for goals, sot in (("home_goals", "home_sot"), ("away_goals", "away_sot")):
+        y = hist[goals].to_numpy(float)
+        q = pd.to_numeric(hist[sot], errors="coerce").to_numpy(float) if sot in hist else np.full(len(y), np.nan)
+        ok = np.isfinite(q) & (q >= 0)
+        if params.sot_weight <= 0 or (w[ok] * q[ok]).sum() <= 0:
+            out.append(y)
+            continue
+        mean_rate = (w[ok] * y[ok]).sum() / (w[ok] * q[ok]).sum()
+        rate = np.full(len(y), mean_rate)
+        for s in set(years[ok]):
+            m = ok & (years == s)
+            rate[m] = (y[m].sum() + params.sot_shrink * mean_rate) / (q[m].sum() + params.sot_shrink)
+        mixed = (1 - params.sot_weight) * y + params.sot_weight * rate * np.where(ok, q, 0.0)
+        out.append(np.where(ok, mixed, y))
+    return out[0], out[1]
+
+
 def fit_league(history: pd.DataFrame, teams: list[str] | None = None,
                ref_date=None, params: Params | None = None,
                promoted: set[str] | None = None, clean: bool = True) -> LeagueModel:
@@ -159,7 +190,7 @@ def fit_league(history: pd.DataFrame, teams: list[str] | None = None,
     X[n + r, 2 + k + h] = -1.0
     s_col = first_s + np.searchsorted(seasons, years)
     X[r, s_col] = X[n + r, s_col] = 1.0
-    y = np.concatenate([hg, ag])
+    y = np.concatenate(goals_with_shots(hist, w, years, params))
     ww = np.concatenate([w, w])
 
     prior = np.zeros(size)

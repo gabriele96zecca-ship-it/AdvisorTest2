@@ -2,6 +2,7 @@
 
 - football-data.co.uk  risultati + quote Bet365 (senza chiave)
 - football-data.org    calendario con orari ufficiali (FOOTBALL_API_KEY, facoltativa)
+- football-datasets    copia aperta dei risultati con i tiri, usata se il primo non risponde
 - openfootball         calendario/risultati di riserva (senza chiave)
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ ROME = ZoneInfo("Europe/Rome")
 UK = ZoneInfo("Europe/London")
 UA = {"User-Agent": "Calibroadvicebet-Giornata/1.0"}
 CO_UK = "https://www.football-data.co.uk"
+DATASETS = "https://raw.githubusercontent.com/datasets/football-datasets/main/datasets"
 OPENFOOTBALL = "https://raw.githubusercontent.com/openfootball/football.json/master"
 FD_ORG = "https://api.football-data.org/v4"
 
@@ -101,6 +103,12 @@ def _goals(v) -> int | None:
     return int(f) if f >= 0 and f == int(f) else None
 
 
+def _sot(row: dict) -> dict:
+    """Tiri in porta: entrambi o nessuno. Un dato mancante e' None, mai zero."""
+    h, a = _goals(row.get("HST")), _goals(row.get("AST"))
+    return {"home_sot": h, "away_sot": a} if h is not None and a is not None else {"home_sot": None, "away_sot": None}
+
+
 def decode(content: bytes) -> str:
     try:
         return content.decode("utf-8-sig")
@@ -145,7 +153,7 @@ def parse_co_uk(text: str, only: set[str] | None = None) -> tuple[list[dict], li
                 "source": "football-data.co.uk"}
         hg, ag = _goals(row.get("FTHG")), _goals(row.get("FTAG"))
         if hg is not None and ag is not None:
-            played.append({**base, "date": day.strftime("%Y-%m-%d"), "home_goals": hg, "away_goals": ag})
+            played.append({**base, "date": day.strftime("%Y-%m-%d"), "home_goals": hg, "away_goals": ag, **_sot(row)})
         else:
             upcoming.append({**base, "matchday": None, "kickoff": kickoff.isoformat(),
                              "time_confirmed": int(has_time)})
@@ -158,6 +166,31 @@ def season_csv(league: str, season: str, **kw) -> str:
 
 def fixtures_csv(**kw) -> str:
     return decode(fetch(f"{CO_UK}/fixtures.csv", **kw).content)
+
+
+# --------------------------------------------------------- football-datasets
+def parse_datasets(text: str, league: str, season: str) -> tuple[list[dict], list[dict], list[str]]:
+    reader = csv.DictReader(io.StringIO(text))
+    if not {"Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"} <= set(reader.fieldnames or []):
+        raise SourceError("il file non ha le colonne attese (Date, HomeTeam, AwayTeam, FTHG, FTAG)")
+    played, issues = [], []
+    for row in reader:
+        home, away = (row["HomeTeam"] or "").strip(), (row["AwayTeam"] or "").strip()
+        hg, ag = _goals(row["FTHG"]), _goals(row["FTAG"])
+        try:
+            day = datetime.strptime(row["Date"], "%Y-%m-%d")
+        except (TypeError, ValueError):
+            issues.append(f"data non valida: {row['Date']!r} ({home}-{away})")
+            continue
+        if home and away and hg is not None and ag is not None:
+            played.append({"league": league, "season": season, "home_team": resolve(league, home) or home,
+                           "away_team": resolve(league, away) or away, "date": day.strftime("%Y-%m-%d"),
+                           "home_goals": hg, "away_goals": ag, "source": "football-datasets", **_sot(row)})
+    return played, [], issues
+
+
+def datasets_csv(league: str, season: str, **kw) -> str:
+    return decode(fetch(f"{DATASETS}/{LEAGUES[league]['ds']}/season-{season}.csv", **kw).content)
 
 
 # -------------------------------------------------------------- openfootball

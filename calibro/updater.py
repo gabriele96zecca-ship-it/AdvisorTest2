@@ -70,7 +70,14 @@ def update_all(leagues=None, path=None, now: datetime | None = None, api_key: st
             except src.SourceError as e:
                 res, got = _fail(path, lg, f"football-data.co.uk {s}", e), False
             report.append(res)
-            if not got and s != season:      # riserva per le stagioni passate
+            if not got:                      # prima riserva: stessi dati, tiri compresi
+                try:
+                    played, _, issues = src.parse_datasets(src.datasets_csv(lg, s, **fetch_kw), lg, s)
+                    report.append(_save(path, lg, f"football-datasets {s}", played, [], issues))
+                    got = bool(played)
+                except src.SourceError as e:
+                    report.append(_fail(path, lg, f"football-datasets {s}", e))
+            if not got and s != season:      # seconda riserva: solo gol
                 try:
                     played, _, issues = src.parse_openfootball(src.openfootball(lg, s, **fetch_kw), lg, s)
                     report.append(_save(path, lg, f"openfootball {s}", played, [], issues))
