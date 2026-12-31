@@ -181,8 +181,8 @@ const Quote = (() => {
   const dati = () => stato.libri[libro];
   // Il piano gratuito ha 500 richieste al mese: piu' il piano e' grande, piu' spesso si aggiorna.
   const minuti = () => stato.limite >= 100000 ? 1 : stato.limite >= 10000 ? 3 : 15;
-  const ora = t => new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-  const giorno = t => new Date(t).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
+  const ROMA = { timeZone: 'Europe/Rome' }, ora = t => new Date(t).toLocaleTimeString('it-IT', { ...ROMA, hour: '2-digit', minute: '2-digit' });
+  const giorno = t => new Date(t).toLocaleDateString('it-IT', { ...ROMA, weekday: 'short', day: 'numeric', month: 'short' });
   const numero = v => v.toFixed(2).replace('.', ',');
   const leggiPartita = el => ({ h: el.dataset.h.split('|'), a: el.dataset.o.split('|'), t: Date.parse(el.dataset.d), k: !!el.dataset.k });
   const iniziata = p => p.k && p.t < Date.now();
@@ -202,13 +202,32 @@ const Quote = (() => {
   const mie = () => partite.filter(p => !iniziata(p));
   const quota = p => trova(p.h, p.a, p.t, p.k, dati().eventi);
 
+  // Giorno e ora veri, presi dal bookmaker, accanto alla partita; poi le partite tornano in ordine di orario.
+  const scriviOra = (el, t) => {
+    const w = el.querySelector('.w'); if (!w) return;
+    w.dataset.prima ??= w.className + '|' + w.innerHTML;
+    if (t) { w.className = 'w certo'; w.innerHTML = `<span>${giorno(t)}</span> <b>${ora(t)}</b>`; } else { const [c, ...h] = w.dataset.prima.split('|'); w.className = c; w.innerHTML = h.join('|'); }
+    el.dataset.ordine = t || Date.parse(el.dataset.d);
+  };
+  const riordina = box => {
+    const inOrdine = v => v.every((x, i) => !i || +v[i - 1].dataset.ordine <= +x.dataset.ordine), per = (a, b) => a.dataset.ordine - b.dataset.ordine;
+    for (const g of box.querySelectorAll('.grid')) { const v = [...g.children].filter(x => x.dataset.ordine); if (!inOrdine(v)) v.sort(per).forEach(x => g.append(x)); }
+    const giorni = [...box.querySelectorAll('.day')], righe = giorni.flatMap(s => [...s.querySelectorAll('a[data-ordine]')]);
+    if (!righe.length || giorni.every(s => [...s.querySelectorAll('a[data-ordine]')].every(a => giorno(+a.dataset.ordine) === s.querySelector('h2').textContent)) && inOrdine(righe)) return;
+    const nuovi = new Map(), prima = giorni[0], posto = document.createComment(''); prima.before(posto);
+    for (const a of righe.sort(per)) { const n = giorno(+a.dataset.ordine); if (!nuovi.has(n)) { const s = document.createElement('section'), h = document.createElement('h2'); s.className = 'day'; h.textContent = n; s.append(h); nuovi.set(n, s); } nuovi.get(n).append(a); }
+    giorni.forEach(s => s.remove()); posto.replaceWith(...nuovi.values());
+    for (const s of nuovi.values()) s.hidden = !s.querySelector('a:not(.via)');
+  };
+
   const applica = (box = document) => {
     const d = haChiave() ? dati() : null;
     for (const el of box.querySelectorAll('[data-h]')) {
       el.querySelectorAll('.q:not(.b)').forEach(x => x.remove()); el.querySelectorAll('.b').forEach(x => { x.hidden = false; });
       const riga = el.querySelector('dd.qs'); if (riga) riga.hidden = riga.previousElementSibling.hidden = !d;
-      if (!d) { globalThis.Schedina?.combo(el, null); continue; }
+      if (!d) { scriviOra(el, 0); globalThis.Schedina?.combo(el, null); continue; }
       const p = leggiPartita(el), e = iniziata(p) ? null : quota(p);
+      scriviOra(el, e?.t || 0);
       if (e) {
         el.querySelectorAll('.b').forEach(x => { x.hidden = true; });       // mai due bookmaker mescolati
         for (const x of el.querySelectorAll('[data-m]')) {
@@ -219,10 +238,11 @@ const Quote = (() => {
       globalThis.Schedina?.combo(el, e);
       if (riga) {
         riga.previousElementSibling.textContent = LIBRI[libro];
-        riga.textContent = e ? `aggiornate alle ${ora(d.quando)}` + (Math.abs(e.t - p.t) > 18e5 ? `, partita ${giorno(e.t)} alle ${ora(e.t)}` : '')
+        riga.textContent = e ? `aggiornate alle ${ora(d.quando)}`
           : iniziata(p) ? 'partita iniziata' : `partita non trovata su ${LIBRI[libro]}`;
       }
     }
+    riordina(box);
   };
   const mostra = () => {
     const b = document.getElementById('quote'), p = document.getElementById('statoquote'), chiave = haChiave(), d = dati(); if (!b) return;

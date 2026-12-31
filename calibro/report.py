@@ -49,6 +49,13 @@ def trust(league: str) -> str:
     return "Su questo campionato il metodo non è stato verificato. Altrove, " + text
 
 
+def orario(m: dict) -> str:
+    """Giorno e ora accanto alla partita. Se l'ora non e' confermata la pagina la prende dal bookmaker (web/quote.js)."""
+    k = m["kickoff"]
+    ora = f"{k:%H:%M}" if m["time_confirmed"] else "ora da confermare"
+    return f'<time class="w{" certo" if m["time_confirmed"] else ""}"><span>{DAYS[k.weekday()]} {k.day} {MONTHS[k.month - 1]}</span> <b>{ora}</b></time>'
+
+
 def pct(p: float) -> str:
     return f"{100 * p:.0f}%"
 
@@ -56,7 +63,7 @@ def pct(p: float) -> str:
 def when(m: dict) -> str:
     k = m["kickoff"]
     day = f"{DAYS[k.weekday()]} {k.day} {MONTHS[k.month - 1]}"
-    return f"{day}, {k:%H:%M}" if m["time_confirmed"] else f"{day} *"
+    return f"{day}, {k:%H:%M}" if m["time_confirmed"] else f"{day}, ora da confermare"
 
 
 def level(conf: float) -> str:
@@ -97,6 +104,7 @@ CSS = """
 .cb .q{display:block;font-size:14px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}.cb .q[hidden]{display:none}
 .cb em .q{border-top:1px solid color-mix(in srgb,currentColor 25%,transparent);margin-top:3px;padding-top:3px}
 .cb .pick .q{font:600 15px/1.2 Barlow,'Segoe UI',system-ui,sans-serif;text-align:right}.cb .pick .q::before{content:'quota '}
+.cb .w{display:block;font-size:17px;font-variant-numeric:tabular-nums}.cb .w b{font-weight:600}
 .cb .x{border-top:1px solid var(--line);font-size:15px}.cb .x summary{padding:12px 0 4px;font-weight:600;cursor:pointer}
 .cb .x table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.cb .x th,.cb .x td{padding:6px 0;text-align:right;font-weight:400}
 .cb .x th:first-child{text-align:left}.cb .x th[scope=col]{color:var(--soft);font-size:14px;padding-top:12px}.cb .x tr[data-c]{border-top:1px solid var(--line)}
@@ -175,7 +183,7 @@ def card(m: dict, anchor: str = "") -> str:
     if m["warnings"]:
         rows.append(("Attenzione", e("; ".join(m["warnings"]))))
     info = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows)
-    return (f'<article id="{anchor}" {tags(m)}><div><div class="t">{when(m)}</div><h2>{h} - {a}</h2></div>'
+    return (f'<article id="{anchor}" {tags(m)}><div>{orario(m)}<h2>{h} - {a}</h2></div>'
             f'<div class="pick"><div class="big">{LABELS[m["pick"]]}</div>'
             f'<span>{e(explain(m["pick"], m["home_team"], m["away_team"]))}</span>'
             f'<div class="big" data-m="{m["pick"]}">{pct(m["pick_prob"])}{odd(m, m["pick"])}</div></div>'

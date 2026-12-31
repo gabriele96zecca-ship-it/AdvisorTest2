@@ -11,7 +11,7 @@ from pathlib import Path
 from . import database as db
 from . import engine
 from .names import LEAGUES
-from .report import CSS, DARK, DAYS, LABELS, MONTHS, body, odd, pct, tags, thousands
+from .report import CSS, DARK, DAYS, LABELS, MONTHS, body, odd, orario, pct, tags, thousands
 
 WEB = db.ROOT / "web"
 TUTTE = "TUTTE"
@@ -59,9 +59,9 @@ main{min-height:70vh}
 .cb article{scroll-margin-top:76px}.cb article.via{opacity:.6}
 .cb .day{max-width:1240px;margin:0 auto 16px;background:var(--card);border-radius:6px;padding:14px 16px 6px}
 .cb .day h2{margin:0 0 6px}
-.cb .day a{display:grid;grid-template-columns:48px 1fr auto;gap:2px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}
-.cb .day a.via{display:none}
-.cb .day time{color:var(--soft);font-size:15px;font-variant-numeric:tabular-nums}
+.cb .day a{display:grid;grid-template-columns:76px 1fr auto;gap:2px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}
+.cb .day a.via{display:none}article.via .w::after{content:' (già iniziata)'}
+.cb .day .w{font-size:14px;color:var(--soft);line-height:1.3}.cb .day .w b{display:block;color:var(--ink)}.cb .day .w:not(.certo) b{font-weight:400;font-size:13px;color:var(--soft)}
 .cb .day b{font-weight:600;overflow-wrap:anywhere}.cb .day small{display:block;color:var(--soft);font-size:14px}
 .cb .day strong{background:var(--mark);color:var(--markink);border-radius:3px;padding:4px 8px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .msg{color:#fff;padding:32px max(16px,3vw);max-width:60ch}
@@ -76,7 +76,7 @@ const codes=[...sel.options].map(o=>o.value);
 const save=v=>{try{localStorage.setItem('campionato',v)}catch{}},load=()=>{try{return localStorage.getItem('campionato')}catch{return null}};
 const pick=()=>[location.hash.slice(1),load()].find(v=>codes.includes(v))||sel.value;
 const started=()=>box.querySelectorAll('[data-k]:not(.via)').forEach(a=>{
- if(a.dataset.k&&Date.parse(a.dataset.k)<Date.now()){a.classList.add('via');a.querySelector('.t')?.append(' (già iniziata)')}
+ if(a.dataset.k&&Date.parse(a.dataset.k)<Date.now()){a.classList.add('via')}
  }),empty=()=>box.querySelectorAll('.day').forEach(d=>{d.hidden=!d.querySelector('a:not(.via)')});
 let now='',turn=0;
 const show=async goto=>{const c=pick(),mine=++turn;sel.value=c;if(c!=='SCHEDINA')save(c);
@@ -129,7 +129,7 @@ def tutte(preds: list[dict], record: dict) -> str:
         dove = p["name"] if f"({p['country']})" in p["name"] else f"{p['name']}, {p['country']}"
         giorni.setdefault(k.date(), []).append(
             f'<a href="#{p["league"]}" data-a="{p["league"]}-{i}" {tags(m)}>'
-            f'<time>{f"{k:%H:%M}" if m["time_confirmed"] else "*"}</time>'
+            f'{orario(m)}'
             f'<span><b>{escape(m["home_team"])} - {escape(m["away_team"])}</b><small>{escape(dove)}</small></span>'
             f'<strong data-m="{m["pick"]}">{LABELS[m["pick"]]} {pct(m["pick_prob"])}{odd(m, m["pick"])}</strong></a>')
     blocchi = "".join(f'<section class="day"><h2>{DAYS[g.weekday()]} {g.day} {MONTHS[g.month - 1]}</h2>{"".join(r)}</section>'
@@ -142,7 +142,7 @@ def tutte(preds: list[dict], record: dict) -> str:
                  f"{thousands(record['n'])} ({100 * record['won'] / record['n']:.0f}%).</p>")
     return (f'<div class="cb"><header><h1>Tutte le partite</h1><p>{len(righe)} partite in {n} campionati, in ordine di orario. '
             f'Tocca una partita per vedere tutti i mercati.</p>{VAI}</header>{blocchi}'
-            f'<div class="note">{note}<p>* = orario da confermare. Stime statistiche, non certezze.</p></div></div>')
+            f'<div class="note">{note}<p>Le ore mancanti arrivano dal bookmaker, appena apre la partita. Stime statistiche, non certezze.</p></div></div>')
 
 
 VAI = '<a class="vai" href="#SCHEDINA" data-a="SCHEDINA">Crea una schedina</a>'

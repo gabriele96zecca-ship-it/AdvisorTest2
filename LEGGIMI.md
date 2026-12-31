@@ -75,6 +75,7 @@ I bookmaker italiani non offrono un servizio pubblico per le quote. L'app usa od
 - Non scrivere mai la chiave nel codice o nell'APK: chi ha il file la può estrarre.
 - Chiave e quote restano nel telefono. **Non metterle nel repository**: la licenza gratuita permette l'uso personale, non di mostrare le quote ad altri.
 - Se il browser non riesce a leggere il servizio, serve l'app Android Giornata 1.3, che lo contatta direttamente (sorgente in `android/`).
+- Accanto a ogni partita ci sono giorno e ora. Finché il calendario pubblico non li conferma si legge "ora da confermare"; con le quote attive arrivano dal bookmaker e le partite si rimettono in ordine.
 - Una quota compare solo se squadre e orario coincidono con certezza. Altrimenti la scheda scrive "partita non trovata" e il pannello **Quote** elenca tutte le partite rimaste senza quota.
 
 ### Da sapere

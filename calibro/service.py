@@ -91,7 +91,7 @@ def next_matchday(league: str, path=None, now: datetime | None = None,
         up = up[keep]
     up = up.head(MAX_MATCHES).reset_index(drop=True)
     if (up.time_confirmed == 0).any():
-        notes.append("Le partite con * hanno data o orario provvisori: controlla il calendario ufficiale.")
+        notes.append("Dove l'ora è da confermare anche la data può cambiare: controlla il calendario ufficiale.")
     return up, notes
 
 
