@@ -42,23 +42,27 @@ const Schedina = (() => {
   // Un solo esito per partita. Programmazione dinamica su numero di giocate e quota totale (passi dell'1%).
   // Accetta fino al 15% sopra la quota chiesta; se le partite sono poche e non ci arriva, allarga.
   const componi = x => { for (const largo of [1.15, 1.35, 1.7]) { const r = componiEntro(x, largo); if (r) return r; } return null; };
-  const componiEntro = ({ partite, quota, minimo = 3, massimo = 6, fisse = [] }, largo) => {
+  const componiEntro = ({ partite, quota, minimo = 3, massimo = 6, fisse = [], unaCombo = false }, largo) => {
     const base = fisse.reduce((t, g) => t * g.o, 1), resta = quota / base, min = Math.max(minimo - fisse.length, 0), max = Math.max(massimo, minimo) - fisse.length;
     const chiudi = g => g.length ? { giocate: g, quota: g.reduce((t, x) => t * x.o, 1), prob: g.reduce((t, x) => t * x.p, 1) } : null;
-    if (resta <= 1.0001 && !min) return chiudi(fisse);
-    const P = 0.01, basso = Math.max(Math.ceil(Math.log(resta) / P), 0), alto = Math.max(Math.floor(Math.log(resta * largo) / P), 1), usate = new Set(fisse.map(g => g.id));
-    let stati = new Map([['0|0', { n: 0, s: 0, v: 0, g: null }]]);
+    if (resta <= 1.0001 && !min) return !unaCombo || fisse.some(g => g.k.includes('+')) ? chiudi(fisse) : null;
+    // Quota in logaritmo, a gradini dell'1% contati dalla quota chiesta: chi ci arriva e chi no non finiscono mai nello stesso gradino.
+    const P = 0.01, L = Math.log(resta) - 1e-9, alto = Math.max(Math.log(resta * largo), P), usate = new Set(fisse.map(g => g.id));
+    const eCombo = k => k.includes('+'), gia = !unaCombo || fisse.some(g => eCombo(g.k));
+    let stati = new Map([[-1, { n: 0, l: 0, v: 0, c: gia, g: null }]]);
     for (const m of partite) {
       if (usate.has(m.id)) continue;
+      // un esito che paga meno ed e' anche meno probabile di un altro della stessa partita non serve
+      const utili = m.esiti.filter(e => !m.esiti.some(f => f !== e && f.o >= e.o && f.p >= e.p && (f.o > e.o || f.p > e.p) && (!unaCombo || eCombo(f.k) || !eCombo(e.k))));
       const nuovi = new Map(stati);
-      for (const x of stati.values()) if (x.n < max) for (const e of m.esiti) {
-        const s = x.s + Math.floor(Math.log(e.o) / P); if (s > alto) continue;
-        const k = x.n + 1 + '|' + s, v = x.v + Math.log(e.p), c = nuovi.get(k);
-        if (!c || v > c.v) nuovi.set(k, { n: x.n + 1, s, v, g: { m, e, prima: x.g } });
+      for (const x of stati.values()) if (x.n < max) for (const e of utili) {
+        const l = x.l + Math.log(e.o); if (l > alto) continue;
+        const c = x.c || eCombo(e.k), k = ((x.n + 1) * 8192 + Math.floor((l - L) / P) + 4096) * 2 + c, v = x.v + Math.log(e.p), gemello = nuovi.get(k);
+        if (!gemello || v > gemello.v) nuovi.set(k, { n: x.n + 1, l, v, c, g: { m, e, prima: x.g } });
       }
       stati = nuovi;
     }
-    let top = null; for (const x of stati.values()) if (x.n >= min && x.s >= basso && (!top || x.v > top.v)) top = x;
+    let top = null; for (const x of stati.values()) if (x.c && x.n >= min && x.l >= L && (!top || x.v > top.v)) top = x;
     if (!top) return null;
     const g = []; for (let x = top.g; x; x = x.prima) g.unshift({ id: x.m.id, m: x.m, ...x.e });
     return chiudi([...fisse, ...g].sort((a, b) => a.m.t - b.m.t));
@@ -75,6 +79,13 @@ const Schedina = (() => {
       .map(k => ({ k, o: o[k], p: p[k], modello: modello[k] }));
   };
 
+  // Le quote del bookmaker scelto, piu' quelle che gli mancano prese dall'altro. Ogni probabilita' viene dalle quote
+  // dello stesso bookmaker che paga: mescolandole sembrerebbero convenienti giocate che non lo sono.
+  const tutti = (p, stretto, tipo) => {
+    const suoi = esiti(p.o, p.modello, stretto, tipo, p.gol);
+    return suoi.concat(esiti(p.o2 || {}, p.modello, stretto, tipo, p.gol).filter(x => !(x.k in p.o)).map(x => ({ ...x, altrui: true })));
+  };
+
   // ---------------------------------------------------------------- pagina
   const M = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* vietata */ } } };
   const euro = v => v.toLocaleString('it-IT', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) + ' €', num = v => v.toFixed(2).replace('.', ','),
@@ -84,13 +95,13 @@ const Schedina = (() => {
 
   const carica = async () => { if (!dati) { const r = await fetch('dati.json', { cache: 'no-cache' }); if (!r.ok) throw 0; dati = await r.json(); } return dati; };
   // Partite del campionato scelto con le quote del bookmaker, non ancora iniziate.
-  const pronte = (codice, altro = false) => {
+  const pronte = codice => {
     const out = [];
     for (const c of dati.campionati) {
       if (c.dati_fermi || (codice !== 'TUTTE' && c.codice !== codice)) continue;
       c.partite.forEach((p, i) => {
-        const chi = { h: p.nomi_casa, a: p.nomi_ospite, t: Date.parse(p.inizio), k: p.orario_confermato }, e = globalThis.Quote.per(chi, altro);
-        if (e && e.t > Date.now() + 12e4) out.push({ id: `${c.codice}-${i}`, nome: `${p.casa} - ${p.ospite}`, t: e.t, dove: c.nome, o: e.o, o2: altro ? {} : globalThis.Quote.per(chi, true)?.o || {}, modello: p.mercati, gol: p.gol });
+        const chi = { h: p.nomi_casa, a: p.nomi_ospite, t: Date.parse(p.inizio), k: p.orario_confermato }, suo = globalThis.Quote.per(chi), altro = globalThis.Quote.per(chi, true), e = suo || altro;
+        if (e && e.t > Date.now() + 12e4) out.push({ id: `${c.codice}-${i}`, nome: `${p.casa} - ${p.ospite}`, t: e.t, dove: c.nome, o: suo?.o || {}, o2: altro?.o || {}, modello: p.mercati, gol: p.gol });
       });
     }
     return out;
@@ -99,21 +110,21 @@ const Schedina = (() => {
   const bottone = (testo, f, classe) => { const b = el('button', testo, classe); b.type = 'button'; b.addEventListener('click', f); return b; };
   const avviso = testo => { ultima = null; $('esito').replaceChildren(el('p', testo, 'vuoto')); };
 
-  const disegna = (r, puntata, larga, altro) => {
-    const box = el('article'), libro = globalThis.Quote.nome(altro), testa = el('div', undefined, 'pick'), lista = el('ol', undefined, 'giocate');
+  const disegna = (r, puntata, larga) => {
+    const box = el('article'), libro = globalThis.Quote.nome(), aiuto = globalThis.Quote.nome(true), testa = el('div', undefined, 'pick'), lista = el('ol', undefined, 'giocate');
     const vincita = el('div', euro(Math.round(puntata * r.quota * 100) / 100), 'big'); vincita.append(el('small', `con ${euro(puntata)}`)); testa.append(el('div', 'Quota ' + num(r.quota), 'big'), vincita);
     for (const g of r.giocate) {
       const li = el('li'), a = el('div'), mano = fisse.includes(g);
       a.append(el('small', `${quando(g.m.t)}, ${g.m.dove}`, 't'), el('b', g.m.nome), el('small', mano ? `probabilità ${perc(g.p)}, aggiunta da te` : `probabilità ${perc(g.p)} dalle quote, ${perc(g.modello)} per il modello`, 't'));
       const b = bottone('Togli', () => { if (mano) { fisse = fisse.filter(x => x !== g); elencoFisse(); } else tolte.add(g.id); crea(); }); b.setAttribute('aria-label', 'Togli ' + g.m.nome);
-      const c = el('div', undefined, 'scelta'); c.append(el('strong', nome(g.k)), el('span', num(g.o)), b); li.append(a, c); lista.append(li);
+      const c = el('div', undefined, 'scelta'); c.append(el('strong', nome(g.k)), el('span', num(g.o))); if (g.altrui) c.append(el('small', aiuto, 't')); c.append(b); li.append(a, c); lista.append(li);
     }
     const dl = el('dl'), voce = (k, v) => dl.append(el('dt', k), el('dd', v)), su = Math.round(1 / r.prob);
     voce('Probabilità', `${perc(r.prob)}, circa 1 volta su ${su.toLocaleString('it-IT')}`);
     voce('In media tornano', `${euro(Math.round(puntata * r.quota * r.prob * 100) / 100)} ogni ${euro(puntata)} giocati`);
-    voce('Quote ' + libro, `delle ${new Date(globalThis.Quote.quando(altro)).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}: controllale prima di giocare`);
+    voce('Quote ' + libro, `delle ${new Date(globalThis.Quote.quando()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}: controllale prima di giocare`);
     box.append(testa, lista, dl);
-    if (altro) box.append(el('p', `${globalThis.Quote.nome()} non ha combo: questa schedina è tutta con quote ${libro}, quindi va giocata lì.`)); if (larga) box.append(el('p', 'Le partite su cui il modello è d\'accordo con le quote non bastavano: qui ci sono anche esiti che per lui valgono meno.', 't'));
+    if (r.giocate.some(g => g.altrui)) box.append(el('p', `Le quote con scritto ${aiuto} non sono di ${libro}: lì possono essere un po' diverse, e quindi anche il totale.`, 't'));
     const azioni = el('div', undefined, 'azioni');
     azioni.append(bottone('Un\'altra schedina', () => { r.giocate.forEach(g => { if (!fisse.includes(g)) viste.add(g.id); }); crea(true); })); box.append(azioni);
     $('esito').replaceChildren(box); ultima = r;
@@ -125,18 +136,13 @@ const Schedina = (() => {
     M.set('schedina', JSON.stringify({ quota, puntata, minimo, codice, tipo }));
     try { await carica(); } catch { return avviso('Non riesco a leggere le partite. Controlla la connessione e riprova.'); }
     if (!globalThis.Quote.quando()) return stato();
-    const haCombo = v => v.some(p => Object.keys(p.o).some(k => k.includes('+')));
-    let tutte = pronte(codice), altro = false;
-    if (tipo === 'combo' && !haCombo(tutte)) {                              // mai due bookmaker nella stessa schedina: si passa tutta all'altro
-      const v = pronte(codice, true); if (haCombo(v)) { if (fisse.length) return avviso(`${globalThis.Quote.nome()} non ha combo e hai aggiunto una giocata a mano: toglila, oppure scegli "Semplici e combo".`); tutte = v; altro = true; }
-    }
-    const libro = globalThis.Quote.nome(altro), prova = (stretto, saltaViste) => componi({ quota, minimo, fisse,
-      partite: tutte.filter(p => !tolte.has(p.id) && !(saltaViste && viste.has(p.id))).map(p => ({ ...p, esiti: esiti(p.o, p.modello, stretto, tipo, p.gol) })).filter(p => p.esiti.length) });
+    const tutte = pronte(codice), libro = globalThis.Quote.nome(), prova = (stretto, saltaViste) => componi({ quota, minimo, fisse, unaCombo: tipo === 'una',
+      partite: tutte.filter(p => !tolte.has(p.id) && !(saltaViste && viste.has(p.id))).map(p => ({ ...p, esiti: tutti(p, stretto, tipo) })).filter(p => p.esiti.length) });
     if (fisse.length && fisse.reduce((t, g) => t * g.o, 1) > quota * 1.15) return avviso(`Le giocate inserite a mano superano già la quota ${num(quota)}: alza la quota totale o togline una.`);
-    if (tipo === 'combo' && !haCombo(tutte)) return avviso('Per queste partite non ci sono ancora quote per le combo: prova con più campionati.');
-    let r = prova(true, true); if (r) return disegna(r, puntata, false, altro);
-    if (viste.size) { viste.clear(); r = prova(true, false); if (r) return disegna(r, puntata, false, altro); }
-    r = prova(false, false); if (r) return disegna(r, puntata, true, altro);
+    if ((tipo === 'combo' || tipo === 'una') && !tutte.some(p => Object.keys({ ...p.o, ...p.o2 }).some(k => k.includes('+')))) return avviso('Per queste partite non ci sono ancora quote per le combo: prova con più campionati.');
+    let r = prova(true, true); if (r) return disegna(r, puntata, false);
+    if (viste.size) { viste.clear(); r = prova(true, false); if (r) return disegna(r, puntata, false); }
+    r = prova(false, false); if (r) return disegna(r, puntata, true);
     const n = tutte.filter(p => !tolte.has(p.id)).length;
     avviso(n + fisse.length < minimo ? `Con le quote ${libro} ci sono solo ${n} partite in questo campionato: scegli più campionati o meno partite.`
       : 'Nessuna combinazione arriva a questa quota: prova con più campionati o con una quota diversa.');
@@ -156,18 +162,18 @@ const Schedina = (() => {
   };
   const giocate = () => {
     const p = scelta(), prima = $('mgiocata').value; if (!p) return $('mgiocata').replaceChildren();
-    const m = matrice(...p.gol, senzaMargine(p.o)), voci = (t, k) => { const g = document.createElement('optgroup'); g.label = t; k.forEach(([x, q]) => g.append(new Option(`${nome(x)} (${perc(q)}` + (p.o[x] ? `, paga ${num(p.o[x])})` : p.o2[x] ? `, su ${globalThis.Quote.nome(true)} ${num(p.o2[x])})` : `, quota giusta ${num(1 / q)})`), x))); return g; };
+    const m = matrice(...p.gol, senzaMargine(p.o[1] ? p.o : p.o2)), voci = (t, k) => { const g = document.createElement('optgroup'); g.label = t; k.forEach(([x, q]) => g.append(new Option(`${nome(x)} (${perc(q)}` + (p.o[x] ? `, paga ${num(p.o[x])})` : p.o2[x] ? `, su ${globalThis.Quote.nome(true)} ${num(p.o2[x])})` : `, quota giusta ${num(1 / q)})`), x))); return g; };
     const esatti = m.filter(c => c.h < 6 && c.a < 6).sort((a, b) => b.p - a.p).slice(0, 12).map(c => [`cs:${c.h}-${c.a}`, c.p]);
     $('mgiocata').replaceChildren(voci('Combo', COMBO.map(k => [k, prob(m, k)]).filter(x => x[1] > 0.01)), voci('Risultato esatto', esatti));
     if ([...$('mgiocata').options].some(o => o.value === prima)) $('mgiocata').value = prima;
     proponi();
   };
-  const proponi = () => { const o = scelta()?.o[$('mgiocata').value]; $('mquota').value = o ? num(o) : ''; };      // quota gia' nota: la scrive da sola
+  const proponi = () => { const p = scelta(), k = $('mgiocata').value, o = p?.o[k] || p?.o2[k]; $('mquota').value = o ? num(o) : ''; };      // quota gia' nota: la scrive da sola
   const aggiungi = () => {
     const p = scelta(), k = $('mgiocata').value, o = valore($('mquota').value), dice = t => { $('mstato').textContent = t; };
     if (!p || !k) return dice('Scegli una partita e una giocata.');
     if (!(o > 1 && o <= 1000)) return dice(`Scrivi la quota che vedi su ${globalThis.Quote.nome()}, per esempio 2,40.`);
-    const q = prob(matrice(...p.gol, senzaMargine(p.o)), k); fisse = [...fisse.filter(g => g.id !== p.id), { id: p.id, m: p, k, o, p: q }];
+    const q = prob(matrice(...p.gol, senzaMargine(p.o[1] ? p.o : p.o2)), k); fisse = [...fisse.filter(g => g.id !== p.id), { id: p.id, m: p, k, o, p: q, altrui: !p.o[k] && num(o) === num(p.o2[k] || 0) }];
     elencoFisse();
     dice(o * q >= 1 ? 'Aggiunta. La quota è sopra quella giusta: ricontrolla di averla scritta bene.' : `Aggiunta. Quota giusta ${num(1 / q)}: ${globalThis.Quote.nome()} paga ${perc(1 - o * q)} in meno.`);
   };
@@ -198,7 +204,7 @@ const Schedina = (() => {
       if (o) t[1].append(' ', el('small', `paga ${num(o)}`, 'q')); else if (altro?.o[r.dataset.c]) t[1].append(' ', el('small', `${nomeAltro} ${num(altro.o[r.dataset.c])}`, 'q'));
     }
   };
-  return { avvia, aggiornata: stato, combo, componi, esiti, senzaMargine, matrice, prob, nome };
+  return { avvia, aggiornata: stato, combo, componi, esiti, tutti, senzaMargine, matrice, prob, nome };
 })();
 globalThis.Schedina = Schedina;
 if (typeof module !== 'undefined') module.exports = Schedina;

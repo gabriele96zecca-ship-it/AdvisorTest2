@@ -160,8 +160,8 @@ def schedina(preds: list[dict]) -> str:
 <div><label for="s-quotatot">Quota totale</label><div class="chip"><input id="s-quotatot" inputmode="decimal" autocomplete="off" value="8">{chip}</div></div>
 <div class="due"><div><label for="s-puntata">Puntata in euro</label><input id="s-puntata" inputmode="decimal" autocomplete="off" value="5"></div>
 <div><label for="s-numero">Quante partite</label><select id="s-numero"><option value="3">Almeno 3</option><option value="4">Almeno 4</option><option value="5">Almeno 5</option><option value="6">Almeno 6</option></select></div></div>
-<div><label for="s-tipo">Tipo di giocate</label><select id="s-tipo"><option value="tutte">Semplici e combo</option><option value="combo">Solo combo</option><option value="semplici">Solo semplici</option></select></div>
-<details><summary>Aggiungi una combo o un risultato esatto</summary><p class="t">Se la quota non compare da sola, leggila nell\'app del bookmaker e scrivila.</p>
+<div><label for="s-tipo">Tipo di giocate</label><select id="s-tipo"><option value="tutte">Semplici e combo, le migliori</option><option value="una">Con almeno una combo</option><option value="combo">Solo combo</option><option value="semplici">Solo semplici</option></select></div>
+<details><summary>Aggiungi una combo o un risultato esatto</summary><p class="t">Se la quota non compare da sola, o vuoi quella precisa, leggila nell\'app del bookmaker e scrivila.</p>
 <div><label for="s-mpartita">Partita</label><select id="s-mpartita"></select></div><div><label for="s-mgiocata">Giocata</label><select id="s-mgiocata"></select></div>
 <div><label for="s-mquota">Quota che vedi</label><div class="chip"><input id="s-mquota" inputmode="decimal" autocomplete="off"><button type="button" id="s-aggiungi">Aggiungi</button></div></div>
 <p id="s-mstato" role="status"></p><ul id="s-fisse"></ul></details>

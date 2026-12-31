@@ -25,11 +25,19 @@ for (let giro = 0; giro < 60; giro++) {
   const tutte = (i, n, a, b) => { if (i === 6) { if (n >= min && a >= quota && a <= quota * 1.15) top = Math.max(top, b); return; } tutte(i + 1, n, a, b); for (const e of partite[i].esiti) tutte(i + 1, n + 1, a * e.o, b * e.p); };
   tutte(0, 0, 1, 1); const r = S.componi({ partite, quota, minimo: min });
   if (top) { assert(r && r.prob >= top * 0.97, `${r?.prob} ${top}`); }
-  if (r) { assert(r.quota >= quota * 0.9999 && r.quota <= quota * (top ? 1.24 : 1.82) && r.giocate.length >= min && r.giocate.length <= 6); assert.strictEqual(new Set(r.giocate.map(g => g.id)).size, r.giocate.length); vicino(r.quota, r.giocate.reduce((t, g) => t * g.o, 1)); }
+  if (r) { assert(r.quota >= quota * 0.9999 && r.quota <= quota * (top ? 1.151 : 1.71) && r.giocate.length >= min && r.giocate.length <= 6); assert.strictEqual(new Set(r.giocate.map(g => g.id)).size, r.giocate.length); vicino(r.quota, r.giocate.reduce((t, g) => t * g.o, 1)); }
 }
 // giocata inserita a mano: resta, conta nella quota e la sua partita non torna due volte
 const partite = [0, 1, 2, 3].map(i => ({ id: 'p' + i, t: i, esiti: [{ k: '1', p: 0.6, o: 1.6 }, { k: '2', p: 0.3, o: 3 }] })), fissa = { id: 'p0', m: partite[0], k: '1+O2.5', o: 2.5, p: 0.38 };
 const r = S.componi({ partite, quota: 8, fisse: [fissa] }); assert(r.giocate.includes(fissa)); assert.strictEqual(r.giocate.filter(g => g.id === 'p0').length, 1); assert(r.quota >= 8);
 assert.strictEqual(S.componi({ partite: partite.slice(0, 2), quota: 8 }), null);
 assert.strictEqual(S.nome('1X+O2.5'), '1X + Over 2.5'); assert.strictEqual(S.nome('cs:2-1'), 'Risultato 2-1');
+// almeno una combo: confronto con tutte le combinazioni; quote dell'altro solo dove mancano le proprie
+for (let giro = 0; giro < 30; giro++) {
+  const v = Array.from({ length: 5 }, (_, i) => ({ id: 'c' + i, t: i, esiti: ['1', 'X', '1+GG'].map(k => { const x = 0.2 + 0.6 * caso(); return { k, p: x, o: (k.includes('+') ? 0.84 : 0.95) / x }; }) })); let top = 0;
+  const tutte = (i, n, a, b, c) => { if (i === 5) { if (c && n >= 3 && a >= 8 && a <= 9.2) top = Math.max(top, b); return; } tutte(i + 1, n, a, b, c); for (const e of v[i].esiti) tutte(i + 1, n + 1, a * e.o, b * e.p, c || e.k.includes('+')); };
+  tutte(0, 0, 1, 1, false); const x = S.componi({ partite: v, quota: 8, unaCombo: true }); if (top) assert(x.prob >= top * 0.97); if (x) assert(x.giocate.some(g => g.k.includes('+')));
+}
+const mia = { 1: 2.1, X: 3.3, 2: 3.5, 'O2.5': 1.9, 'U2.5': 1.85 }, sua = { ...mia, 1: 2.2, '1X': 1.3, '1+O2.5': 3.6 }, mix = S.tutti({ o: mia, o2: sua, modello: { 1: 0.5, '1X': 0.75 }, gol: [1.6, 1.1, -0.08] }, false, 'tutte');
+assert.deepStrictEqual(mix.map(e => [e.k, e.o, !!e.altrui]), [['1', 2.1, false], ['1X', 1.3, true], ['1+O2.5', 3.6, true]]);
 console.log('schedina ok');

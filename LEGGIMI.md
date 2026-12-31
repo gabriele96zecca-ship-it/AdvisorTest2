@@ -61,7 +61,7 @@ Compaiono da sole sotto 1, X, 2 e Over/Under 2.5 appena football-data.co.uk le p
 - Con **Eurobet** (il bookmaker di partenza) arrivano anche le quote di combo e risultati esatti, e la schedina può usare le combo: si sceglie in **Tipo di giocate**. Eurobet però nel servizio non ha la doppia chance semplice (1X, X2, 12).
 - **Sportium** ha la doppia chance e i risultati esatti, ma non le combo.
 - Quello che manca al bookmaker scelto arriva da un altro, con il suo nome accanto: combo e risultati esatti da Eurobet, la doppia chance di Eurobet da Sportium. Le due serie di quote viaggiano nella stessa richiesta.
-- Una schedina usa sempre un solo bookmaker. Con **Solo combo** e un bookmaker che non le ha, è fatta tutta con quote Eurobet e la pagina lo scrive.
+- Anche la schedina può mescolare: sulle giocate prese dall'altro bookmaker c'è scritto il nome, perché le quote sono indicative e il totale reale può cambiare. In **Tipo di giocate** si può chiedere almeno una combo, solo combo o solo semplici; con "le migliori" una combo entra solo se aiuta ad arrivare alla quota con più probabilità.
 - **GoldBet** ha la doppia chance e le combo (1X2 + Under/Over, 1X2 + GG/NG, GG/NG + Under/Over), ma il 31/12/2026 solo per 8 partite.
 - SNAI e Sisal hanno la doppia chance ma non combo e risultati esatti: in quel caso la quota si scrive a mano nella schedina. L'app chiede comunque le combo a tutti: se il servizio inizia a pubblicarle, compaiono da sole.
 - Il servizio non documenta come sono scritti gli esiti delle combo. L'app riconosce le forme più comuni e tiene una quota solo se torna con le altre dello stesso bookmaker. Se qualcosa non viene riconosciuto, nel pannello **Quote** compare **Combo non riconosciute** con un esempio.
