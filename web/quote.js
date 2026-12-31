@@ -3,10 +3,11 @@
 // chiave sta cifrata nel telefono e questa pagina non la legge mai.
 'use strict';
 const Quote = (() => {
-  const BASE = 'https://odss-api.com/api/v1/odds', LIBRI = { eurobet: 'Eurobet', snai: 'SNAI', sisal: 'Sisal', goldbet: 'GoldBet' }, GIORNI = 14, PAGINE = 6;
+  const BASE = 'https://odss-api.com/api/v1/odds', LIBRI = { eurobet: 'Eurobet', snai: 'SNAI', sisal: 'Sisal', goldbet: 'GoldBet', sportium: 'Sportium' }, GIORNI = 14, PAGINE = 6;
   const ESITI = { '1x2': { HOME: '1', DRAW: 'X', AWAY: '2' }, dc: { '1X': '1X', 12: '12', X2: 'X2' }, btts: { YES: 'GG', NO: 'NG' } };
 
-  // Combo di Eurobet: due condizioni che devono avverarsi insieme (quelle con "_o_" nel nome sono "oppure" e restano fuori).
+  // Si chiedono a tutti: oggi le pubblicano Eurobet e, per poche partite, GoldBet. Dove non ci sono non costano nulla.
+  // Combo: due condizioni che devono avverarsi insieme (quelle con "_o_" nel nome sono "oppure" e restano fuori).
   const COMBINATE = { '1x2_u_o': ['', 'UO'], '1x_u_o': ['1X', 'UO'], 'x2_u_o': ['X2', 'UO'], '12_u_o': ['12', 'UO'], '1x2_gg_ng': ['', 'GG'], '1x_gg_ng': ['1X', 'GG'],
     'x2_gg_ng': ['X2', 'GG'], '12_gg_ng': ['12', 'GG'], gg_ng_u_o: ['G', 'UO'] };
   const PEZZI = { OVER: 'O', OV: 'O', O: 'O', UNDER: 'U', UN: 'U', U: 'U', 'NO GOAL': 'NG', NOGOAL: 'NG', 'NO GOL': 'NG', NOGOL: 'NG', NG: 'NG', NO: 'NG', GOAL: 'GG', GOL: 'GG', GG: 'GG', YES: 'GG',
@@ -103,7 +104,7 @@ const Quote = (() => {
         const fermi = new Set(x.suspended || []);
         for (const [k, v] of Object.entries(x.outcomes || {})) {
           let m = ESITI[r.market]?.[k];
-          if (r.market === 'cs' && /^\d+-\d+$/.test(k)) m = 'cs:' + k;       // SNAI, Sisal e GoldBet oggi non li pubblicano, Eurobet si'
+          if (r.market === 'cs' && /^\d+-\d+$/.test(k)) m = 'cs:' + k;       // SNAI, Sisal e GoldBet oggi non li pubblicano, Eurobet e Sportium si'
           if (r.market?.startsWith('other:')) {
             m = combinata(r.market.slice(6), r.line, k);
             if (m === null && !ignote[r.market]) ignote[r.market] = `${r.market.slice(6)} ${r.line ?? ''}: ${Object.entries(x.outcomes).map(([a, z]) => `${a} ${z}`).join(', ')}`;
@@ -148,10 +149,11 @@ const Quote = (() => {
       : 'Il browser non riesce a leggere il servizio delle quote. Usa l\'app Android Giornata 1.3.';
     return `Il servizio delle quote ha risposto con un errore (${stato}).`;
   };
-  const scarica = async (chiave, libro, fine, ids = [], ora = Date.now()) => {
-    const eventi = new Map(), ignote = {}, info = { limite: null, resto: null, parziale: false }; let dopo = '', conLinee = true;
+  // Il bookmaker scelto e quello che lo completa arrivano nella stessa richiesta: non ne costa una in piu'.
+  const scarica = async (chiave, libri, fine, ids = [], ora = Date.now()) => {
+    const letti = Object.fromEntries(libri.map(x => [x, { eventi: new Map(), ignote: {} }])), info = { limite: null, resto: null, parziale: false }; let dopo = '', conLinee = true;
     for (let n = 0; ;) {
-      const q = new URLSearchParams({ sport: 'calcio', bookmakers: libro, market: '1x2,dc,btts,ou,cs' + (libro === 'eurobet' ? Object.keys(COMBINATE).map(x => ',other:' + x).join('') : ''), period: 'full_time', scope: 'match', content: 'match',
+      const q = new URLSearchParams({ sport: 'calcio', bookmakers: libri.join(','), market: '1x2,dc,btts,ou,cs' + Object.keys(COMBINATE).map(x => ',other:' + x).join(''), period: 'full_time', scope: 'match', content: 'match',
         commence_from: new Date(ora).toISOString(), commence_to: new Date(fine).toISOString(), limit: '5000', after: dopo });
       if (ids.length) q.set('event_id', ids.join(','));
       if (conLinee) q.set('line', 'none,1.5,2.5,3.5');
@@ -163,11 +165,16 @@ const Quote = (() => {
         if (n) { info.parziale = true; break; }
         throw new Error(errore(r.stato === 200 ? 502 : r.stato, r.corpo || ''));
       }
-      leggi(d.odds, libro, eventi, ignote); dopo = d.next_after || '';
+      for (const x of libri) leggi(d.odds, x, letti[x].eventi, letti[x].ignote);
+      dopo = d.next_after || '';
       if (!dopo) break;
       if (++n >= PAGINE) { info.parziale = true; break; }
     }
-    const lista = [...eventi.values()].filter(e => Object.keys(e.o).length); return { ...info, combo: { ...controllaCombo(lista), ignote: Object.values(ignote) }, eventi: lista };
+    for (const x of libri) {
+      const lista = [...letti[x].eventi.values()].filter(e => Object.keys(e.o).length);
+      letti[x] = { combo: { ...controllaCombo(lista), ignote: Object.values(letti[x].ignote) }, eventi: lista };
+    }
+    return { ...info, libri: letti };
   };
 
   // ---------------------------------------------------------------- memoria e pagina
@@ -179,6 +186,10 @@ const Quote = (() => {
   let libro = M.get('libro') in LIBRI ? M.get('libro') : 'eurobet';
   const haChiave = () => nativa() ? globalThis.Ponte.haChiave() : !!M.get('chiaveQuote');
   const dati = () => stato.libri[libro];
+  // Chi completa il bookmaker scelto: Eurobet porta combo e risultati esatti, Sportium la doppia chance che a Eurobet manca.
+  // Le sue quote si vedono solo dove l'altro non ne ha, sempre con il nome accanto, e solo se sono dello stesso momento.
+  const spalla = () => libro === 'eurobet' ? 'sportium' : 'eurobet';
+  const datiSpalla = () => { const d = dati(), s = stato.libri[spalla()]; return d && s && s.quando >= d.quando - 36e5 ? s : null; };
   // Il piano gratuito ha 500 richieste al mese: piu' il piano e' grande, piu' spesso si aggiorna.
   const minuti = () => stato.limite >= 100000 ? 1 : stato.limite >= 10000 ? 3 : 15;
   const ROMA = { timeZone: 'Europe/Rome' }, ora = t => new Date(t).toLocaleTimeString('it-IT', { ...ROMA, hour: '2-digit', minute: '2-digit' });
@@ -200,7 +211,7 @@ const Quote = (() => {
   };
 
   const mie = () => partite.filter(p => !iniziata(p));
-  const quota = p => trova(p.h, p.a, p.t, p.k, dati().eventi);
+  const quota = (p, d = dati()) => d ? trova(p.h, p.a, p.t, p.k, d.eventi) : null;
 
   // Giorno e ora veri, presi dal bookmaker, accanto alla partita; poi le partite tornano in ordine di orario.
   const scriviOra = (el, t) => {
@@ -226,16 +237,18 @@ const Quote = (() => {
       el.querySelectorAll('.q:not(.b)').forEach(x => x.remove()); el.querySelectorAll('.b').forEach(x => { x.hidden = false; });
       const riga = el.querySelector('dd.qs'); if (riga) riga.hidden = riga.previousElementSibling.hidden = !d;
       if (!d) { scriviOra(el, 0); globalThis.Schedina?.combo(el, null); continue; }
-      const p = leggiPartita(el), e = iniziata(p) ? null : quota(p);
-      scriviOra(el, e?.t || 0);
+      const p = leggiPartita(el), e = iniziata(p) ? null : quota(p), altro = iniziata(p) ? null : quota(p, datiSpalla());
+      scriviOra(el, e?.t || altro?.t || 0);
       if (e) {
         el.querySelectorAll('.b').forEach(x => { x.hidden = true; });       // mai due bookmaker mescolati
-        for (const x of el.querySelectorAll('[data-m]')) {
-          const v = e.o[x.dataset.m]; if (!v) continue;
-          const s = document.createElement('small'); s.className = 'q'; s.textContent = numero(v); s.setAttribute('aria-label', `quota ${LIBRI[libro]} ${numero(v)}`); x.append(s);
-        }
       }
-      globalThis.Schedina?.combo(el, e);
+      for (const x of el.querySelectorAll('[data-m]')) {
+        const m = x.dataset.m, suo = e?.o[m], v = suo || (['1X', 'X2', '12'].includes(m) && altro?.o[m]); if (!v) continue;
+        const s = document.createElement('small'), chi = LIBRI[suo ? libro : spalla()]; s.className = 'q'; s.textContent = numero(v); s.setAttribute('aria-label', `quota ${chi} ${numero(v)}`);
+        if (!suo) { const n = document.createElement('i'); n.textContent = chi; s.append(' ', n); }
+        x.append(s);
+      }
+      globalThis.Schedina?.combo(el, e, altro, LIBRI[spalla()]);
       if (riga) {
         riga.previousElementSibling.textContent = LIBRI[libro];
         riga.textContent = e ? `aggiornate alle ${ora(d.quando)}`
@@ -253,9 +266,10 @@ const Quote = (() => {
     p.textContent = corsa ? 'Aggiorno le quote...' : messaggio || (!chiave ? '' : !d ? 'Nessuna quota scaricata.'
       : (d.eventi.length ? `Aggiornate alle ${ora(d.quando)}. ` + (tutte.length ? `Quote ${LIBRI[libro]} per ${tutte.length - senza.length} partite su ${tutte.length}.` : '')
         : `${LIBRI[libro]} non ha quote in questo momento: scegline un altro qui sotto.`)
+        + (d.eventi.length && datiSpalla()?.eventi.length ? ` Quello che gli manca arriva da ${LIBRI[spalla()]}, con il nome accanto.` : '')
         + (d.parziale ? ' La risposta era incompleta: tocca Aggiorna ora.' : '')
         + (Number.isFinite(stato.resto) ? ` Ti restano ${stato.resto} richieste questo mese.` : ''));
-    const es = document.getElementById('esempi'), c = d?.combo; es.hidden = !chiave || !c || !(c.ignote.length || c.scartate > c.lette);
+    const es = document.getElementById('esempi'), c = d?.combo?.ignote.length ? d.combo : datiSpalla()?.combo?.ignote.length ? datiSpalla().combo : d?.combo; es.hidden = !chiave || !c || !(c.ignote.length || c.scartate > c.lette);
     if (!es.hidden) es.querySelector('ul').replaceChildren(...[`Combo lette ${c.lette}, scartate ${c.scartate}`, ...c.ignote].map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
     const box = document.getElementById('mancanti'); if (!box) return;
     box.hidden = !chiave || !d || !d.eventi.length || !senza.length; if (box.hidden) return;
@@ -271,12 +285,16 @@ const Quote = (() => {
     const quale = libro; mostra();
     try {
       await elenco();
-      const prima = dati(), trovate = prima ? mie().map(quota) : [], senza = trovate.filter(e => !e).length;
-      const ids = tutto || !prima || prima.parziale || Date.now() - prima.tutte > 3 * 36e5 || senza > prima.senza ? [] : [...new Set(trovate.map(e => e?.id).filter(Boolean))];
-      const r = await scarica(nativa() ? '' : M.get('chiaveQuote'), quale, fine(), ids), nuovo = { quando: Date.now(), tutte: Date.now(), eventi: r.eventi, parziale: r.parziale, combo: r.combo };
-      if (ids.length) { nuovo.tutte = r.eventi.length ? prima.tutte : 0; nuovo.eventi = [...prima.eventi.filter(e => !ids.includes(e.id)), ...r.eventi]; }
-      stato.limite = r.limite ?? stato.limite; stato.resto = r.resto ?? undefined; stato.libri[quale] = nuovo;
-      nuovo.senza = mie().filter(p => !trova(p.h, p.a, p.t, p.k, nuovo.eventi)).length;
+      const altri = spalla(), prima = dati(), prima2 = datiSpalla(), trovate = mie().map(p => quota(p)), senza = trovate.filter(e => !e).length;
+      trovate.push(...mie().map(p => quota(p, prima2)));
+      const ids = tutto || !prima || !prima2 || prima.parziale || Date.now() - prima.tutte > 3 * 36e5 || senza > prima.senza ? [] : [...new Set(trovate.map(e => e?.id).filter(Boolean))];
+      const r = await scarica(nativa() ? '' : M.get('chiaveQuote'), [quale, altri], fine(), ids);
+      stato.limite = r.limite ?? stato.limite; stato.resto = r.resto ?? undefined;
+      for (const [x, vecchio] of [[quale, prima], [altri, prima2]]) {
+        const { eventi, combo } = r.libri[x], nuovo = { quando: Date.now(), tutte: Date.now(), eventi, parziale: r.parziale, combo };
+        if (ids.length) { nuovo.tutte = eventi.length ? vecchio.tutte : 0; nuovo.eventi = [...vecchio.eventi.filter(e => !ids.includes(e.id)), ...eventi]; }
+        nuovo.senza = mie().filter(p => !quota(p, nuovo)).length; stato.libri[x] = nuovo;
+      }
       messaggio = ''; M.set('quote', JSON.stringify(stato));
     } catch (e) { messaggio = e.message; stato.provato = Date.now(); }
     finally { corsa = null; applica(); mostra(); globalThis.Schedina?.aggiornata(); if (quale !== libro) controlla(); }
@@ -284,7 +302,7 @@ const Quote = (() => {
   const controlla = () => {
     if (document.hidden || !haChiave() || corsa) return;
     if (dati() && Number.isFinite(stato.resto) && stato.resto <= 20) return;           // ultime 20: solo a mano
-    if (Date.now() - Math.max(dati()?.quando || 0, stato.provato || 0) >= minuti() * 6e4) aggiorna();
+    if (Date.now() - Math.max(datiSpalla() ? dati().quando : 0, stato.provato || 0) >= minuti() * 6e4) aggiorna();
   };
   const avvia = () => {
     const d = document.getElementById('pannello'), i = document.getElementById('chiave'), su = (id, f) => document.getElementById(id).addEventListener('click', f);
@@ -314,8 +332,9 @@ const Quote = (() => {
     }
     document.addEventListener('visibilitychange', controlla); setInterval(controlla, 3e4); mostra(); controlla(); elenco().then(mostra);
   };
-  const per = p => dati() ? quota(p) : null;                                // per la schedina
-  return { per, haChiave, nome: () => LIBRI[libro], quando: () => dati()?.quando || 0, applica, avvia, trova, vicina, leggi, combinata, controllaCombo, simili, scarica };
+  // Per la schedina: altro = true usa il bookmaker che completa quello scelto.
+  const per = (p, altro) => quota(p, altro ? datiSpalla() : dati());
+  return { per, haChiave, nome: altro => LIBRI[altro ? spalla() : libro], quando: altro => (altro ? datiSpalla() : dati())?.quando || 0, applica, avvia, trova, vicina, leggi, combinata, controllaCombo, simili, scarica };
 })();
 globalThis.Quote = Quote;      // la pagina la chiama ogni volta che cambia campionato
 if (typeof document !== 'undefined' && document.getElementById('pannello')) Quote.avvia();

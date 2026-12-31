@@ -59,10 +59,14 @@ Compaiono da sole sotto 1, X, 2 e Over/Under 2.5 appena football-data.co.uk le p
 - Prova su 11.406 partite reali dal 2008 al 2019 con quote 1X2 e Over/Under 2.5: 3.388 schedine a quota 8, dichiarato 10,4%, vinto 10,6%, tornati 86 € ogni 100 €. Con almeno 5 partite ne tornavano 70.
 - In ogni scheda **Combo e risultati esatti** mostra probabilità e quota giusta (il punto di pareggio). Con le quote del bookmaker i numeri si ricalcolano e diventano più precisi.
 - Con **Eurobet** (il bookmaker di partenza) arrivano anche le quote di combo e risultati esatti, e la schedina può usare le combo: si sceglie in **Tipo di giocate**. Eurobet però nel servizio non ha la doppia chance semplice (1X, X2, 12).
-- SNAI, Sisal e GoldBet hanno la doppia chance ma non combo e risultati esatti: in quel caso la quota si scrive a mano nella schedina.
+- **Sportium** ha la doppia chance e i risultati esatti, ma non le combo.
+- Quello che manca al bookmaker scelto arriva da un altro, con il suo nome accanto: combo e risultati esatti da Eurobet, la doppia chance di Eurobet da Sportium. Le due serie di quote viaggiano nella stessa richiesta.
+- Una schedina usa sempre un solo bookmaker. Con **Solo combo** e un bookmaker che non le ha, è fatta tutta con quote Eurobet e la pagina lo scrive.
+- **GoldBet** ha la doppia chance e le combo (1X2 + Under/Over, 1X2 + GG/NG, GG/NG + Under/Over), ma il 31/12/2026 solo per 8 partite.
+- SNAI e Sisal hanno la doppia chance ma non combo e risultati esatti: in quel caso la quota si scrive a mano nella schedina. L'app chiede comunque le combo a tutti: se il servizio inizia a pubblicarle, compaiono da sole.
 - Il servizio non documenta come sono scritti gli esiti delle combo. L'app riconosce le forme più comuni e tiene una quota solo se torna con le altre dello stesso bookmaker. Se qualcosa non viene riconosciuto, nel pannello **Quote** compare **Combo non riconosciute** con un esempio.
 
-### Quote Eurobet, SNAI, Sisal e GoldBet (facoltative, solo sul tuo telefono)
+### Quote Eurobet, SNAI, Sisal, GoldBet e Sportium (facoltative, solo sul tuo telefono)
 
 I bookmaker italiani non offrono un servizio pubblico per le quote. L'app usa odss-api.com, che raccoglie i bookmaker italiani, con una **chiave personale**:
 

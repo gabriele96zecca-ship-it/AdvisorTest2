@@ -105,6 +105,7 @@ CSS = """
 .cb em .q{border-top:1px solid color-mix(in srgb,currentColor 25%,transparent);margin-top:3px;padding-top:3px}
 .cb .pick .q{font:600 15px/1.2 Barlow,'Segoe UI',system-ui,sans-serif;text-align:right}.cb .pick .q::before{content:'quota '}
 .cb .w{display:block;font-size:17px;font-variant-numeric:tabular-nums}.cb .w b{font-weight:600}
+.cb .q i{display:block;font-size:12px;font-style:normal;font-weight:400;line-height:1.2}
 .cb .x{border-top:1px solid var(--line);font-size:15px}.cb .x summary{padding:12px 0 4px;font-weight:600;cursor:pointer}
 .cb .x table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.cb .x th,.cb .x td{padding:6px 0;text-align:right;font-weight:400}
 .cb .x th:first-child{text-align:left}.cb .x th[scope=col]{color:var(--soft);font-size:14px;padding-top:12px}.cb .x tr[data-c]{border-top:1px solid var(--line)}

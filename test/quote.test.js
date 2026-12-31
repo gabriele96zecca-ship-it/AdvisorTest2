@@ -53,4 +53,7 @@ const base = { 1: 2.1, X: 3.3, 2: 3.5, 'O2.5': 1.9, 'U2.5': 1.85, GG: 1.75, NG: 
 assert.deepStrictEqual(Q.controllaCombo(prova), { lette: 2, scartate: 3 }); assert.strictEqual(prova[0].o['1+O2.5'], 3.6); assert.strictEqual(prova[0].o['2+O2.5'], undefined);
 const ig = {}; const ce = Q.leggi([{ ...riga('other:1x2_u_o', 2.5, { '1 + OVER': 3.6, '1 + UNDER': 4 }) }, { ...riga('other:1x2_gg_ng', null, { E1: 3 }) }], 'sisal', new Map(), ig);
 assert.deepStrictEqual([...ce.values()][0].o, { '1+O2.5': 3.6, '1+U2.5': 4 }); assert.deepStrictEqual(ig, { 'other:1x2_gg_ng': '1x2_gg_ng : E1 3' });
+// Sportium: doppia chance e risultati esatti nella stessa partita
+const sp = [riga('1x2', null, {}), riga('dc', null, {}), riga('cs', null, {})]; [{ HOME: 2.1, DRAW: 3.3, AWAY: 3.5 }, { '1X': 1.3, 12: 1.32, X2: 1.7 }, { '1-1': 6.5, OTHER: 15 }].forEach((o, i) => { sp[i].bookmakers = [{ key: 'sportium', outcomes: o, suspended: [] }]; });
+assert.deepStrictEqual([...Q.leggi(sp, 'sportium').values()][0].o, { 1: 2.1, X: 3.3, 2: 3.5, '1X': 1.3, 12: 1.32, X2: 1.7, 'cs:1-1': 6.5 });
 console.log('quote ok');

@@ -84,13 +84,13 @@ const Schedina = (() => {
 
   const carica = async () => { if (!dati) { const r = await fetch('dati.json', { cache: 'no-cache' }); if (!r.ok) throw 0; dati = await r.json(); } return dati; };
   // Partite del campionato scelto con le quote del bookmaker, non ancora iniziate.
-  const pronte = codice => {
+  const pronte = (codice, altro = false) => {
     const out = [];
     for (const c of dati.campionati) {
       if (c.dati_fermi || (codice !== 'TUTTE' && c.codice !== codice)) continue;
       c.partite.forEach((p, i) => {
-        const e = globalThis.Quote.per({ h: p.nomi_casa, a: p.nomi_ospite, t: Date.parse(p.inizio), k: p.orario_confermato });
-        if (e && e.t > Date.now() + 12e4) out.push({ id: `${c.codice}-${i}`, nome: `${p.casa} - ${p.ospite}`, t: e.t, dove: c.nome, o: e.o, modello: p.mercati, gol: p.gol });
+        const chi = { h: p.nomi_casa, a: p.nomi_ospite, t: Date.parse(p.inizio), k: p.orario_confermato }, e = globalThis.Quote.per(chi, altro);
+        if (e && e.t > Date.now() + 12e4) out.push({ id: `${c.codice}-${i}`, nome: `${p.casa} - ${p.ospite}`, t: e.t, dove: c.nome, o: e.o, o2: altro ? {} : globalThis.Quote.per(chi, true)?.o || {}, modello: p.mercati, gol: p.gol });
       });
     }
     return out;
@@ -99,8 +99,8 @@ const Schedina = (() => {
   const bottone = (testo, f, classe) => { const b = el('button', testo, classe); b.type = 'button'; b.addEventListener('click', f); return b; };
   const avviso = testo => { ultima = null; $('esito').replaceChildren(el('p', testo, 'vuoto')); };
 
-  const disegna = (r, puntata, larga) => {
-    const box = el('article'), libro = globalThis.Quote.nome(), testa = el('div', undefined, 'pick'), lista = el('ol', undefined, 'giocate');
+  const disegna = (r, puntata, larga, altro) => {
+    const box = el('article'), libro = globalThis.Quote.nome(altro), testa = el('div', undefined, 'pick'), lista = el('ol', undefined, 'giocate');
     const vincita = el('div', euro(Math.round(puntata * r.quota * 100) / 100), 'big'); vincita.append(el('small', `con ${euro(puntata)}`)); testa.append(el('div', 'Quota ' + num(r.quota), 'big'), vincita);
     for (const g of r.giocate) {
       const li = el('li'), a = el('div'), mano = fisse.includes(g);
@@ -111,8 +111,9 @@ const Schedina = (() => {
     const dl = el('dl'), voce = (k, v) => dl.append(el('dt', k), el('dd', v)), su = Math.round(1 / r.prob);
     voce('Probabilità', `${perc(r.prob)}, circa 1 volta su ${su.toLocaleString('it-IT')}`);
     voce('In media tornano', `${euro(Math.round(puntata * r.quota * r.prob * 100) / 100)} ogni ${euro(puntata)} giocati`);
-    voce('Quote ' + libro, `delle ${new Date(globalThis.Quote.quando()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}: controllale prima di giocare`);
-    box.append(testa, lista, dl); if (larga) box.append(el('p', 'Le partite su cui il modello è d\'accordo con le quote non bastavano: qui ci sono anche esiti che per lui valgono meno.', 't'));
+    voce('Quote ' + libro, `delle ${new Date(globalThis.Quote.quando(altro)).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}: controllale prima di giocare`);
+    box.append(testa, lista, dl);
+    if (altro) box.append(el('p', `${globalThis.Quote.nome()} non ha combo: questa schedina è tutta con quote ${libro}, quindi va giocata lì.`)); if (larga) box.append(el('p', 'Le partite su cui il modello è d\'accordo con le quote non bastavano: qui ci sono anche esiti che per lui valgono meno.', 't'));
     const azioni = el('div', undefined, 'azioni');
     azioni.append(bottone('Un\'altra schedina', () => { r.giocate.forEach(g => { if (!fisse.includes(g)) viste.add(g.id); }); crea(true); })); box.append(azioni);
     $('esito').replaceChildren(box); ultima = r;
@@ -124,13 +125,18 @@ const Schedina = (() => {
     M.set('schedina', JSON.stringify({ quota, puntata, minimo, codice, tipo }));
     try { await carica(); } catch { return avviso('Non riesco a leggere le partite. Controlla la connessione e riprova.'); }
     if (!globalThis.Quote.quando()) return stato();
-    const tutte = pronte(codice), libro = globalThis.Quote.nome(), prova = (stretto, saltaViste) => componi({ quota, minimo, fisse,
+    const haCombo = v => v.some(p => Object.keys(p.o).some(k => k.includes('+')));
+    let tutte = pronte(codice), altro = false;
+    if (tipo === 'combo' && !haCombo(tutte)) {                              // mai due bookmaker nella stessa schedina: si passa tutta all'altro
+      const v = pronte(codice, true); if (haCombo(v)) { if (fisse.length) return avviso(`${globalThis.Quote.nome()} non ha combo e hai aggiunto una giocata a mano: toglila, oppure scegli "Semplici e combo".`); tutte = v; altro = true; }
+    }
+    const libro = globalThis.Quote.nome(altro), prova = (stretto, saltaViste) => componi({ quota, minimo, fisse,
       partite: tutte.filter(p => !tolte.has(p.id) && !(saltaViste && viste.has(p.id))).map(p => ({ ...p, esiti: esiti(p.o, p.modello, stretto, tipo, p.gol) })).filter(p => p.esiti.length) });
     if (fisse.length && fisse.reduce((t, g) => t * g.o, 1) > quota * 1.15) return avviso(`Le giocate inserite a mano superano già la quota ${num(quota)}: alza la quota totale o togline una.`);
-    if (tipo === 'combo' && !tutte.some(p => Object.keys(p.o).some(k => k.includes('+')))) return avviso(`${libro} qui non ha quote per le combo. Prova con più campionati, oppure scegli Eurobet nel pannello Quote.`);
-    let r = prova(true, true); if (r) return disegna(r, puntata, false);
-    if (viste.size) { viste.clear(); r = prova(true, false); if (r) return disegna(r, puntata, false); }
-    r = prova(false, false); if (r) return disegna(r, puntata, true);
+    if (tipo === 'combo' && !haCombo(tutte)) return avviso('Per queste partite non ci sono ancora quote per le combo: prova con più campionati.');
+    let r = prova(true, true); if (r) return disegna(r, puntata, false, altro);
+    if (viste.size) { viste.clear(); r = prova(true, false); if (r) return disegna(r, puntata, false, altro); }
+    r = prova(false, false); if (r) return disegna(r, puntata, true, altro);
     const n = tutte.filter(p => !tolte.has(p.id)).length;
     avviso(n + fisse.length < minimo ? `Con le quote ${libro} ci sono solo ${n} partite in questo campionato: scegli più campionati o meno partite.`
       : 'Nessuna combinazione arriva a questa quota: prova con più campionati o con una quota diversa.');
@@ -150,7 +156,7 @@ const Schedina = (() => {
   };
   const giocate = () => {
     const p = scelta(), prima = $('mgiocata').value; if (!p) return $('mgiocata').replaceChildren();
-    const m = matrice(...p.gol, senzaMargine(p.o)), voci = (t, k) => { const g = document.createElement('optgroup'); g.label = t; k.forEach(([x, q]) => g.append(new Option(`${nome(x)} (${perc(q)}` + (p.o[x] ? `, paga ${num(p.o[x])})` : `, quota giusta ${num(1 / q)})`), x))); return g; };
+    const m = matrice(...p.gol, senzaMargine(p.o)), voci = (t, k) => { const g = document.createElement('optgroup'); g.label = t; k.forEach(([x, q]) => g.append(new Option(`${nome(x)} (${perc(q)}` + (p.o[x] ? `, paga ${num(p.o[x])})` : p.o2[x] ? `, su ${globalThis.Quote.nome(true)} ${num(p.o2[x])})` : `, quota giusta ${num(1 / q)})`), x))); return g; };
     const esatti = m.filter(c => c.h < 6 && c.a < 6).sort((a, b) => b.p - a.p).slice(0, 12).map(c => [`cs:${c.h}-${c.a}`, c.p]);
     $('mgiocata').replaceChildren(voci('Combo', COMBO.map(k => [k, prob(m, k)]).filter(x => x[1] > 0.01)), voci('Risultato esatto', esatti));
     if ([...$('mgiocata').options].some(o => o.value === prima)) $('mgiocata').value = prima;
@@ -184,12 +190,12 @@ const Schedina = (() => {
     $('aggiungi').addEventListener('click', aggiungi); $('apriquote').addEventListener('click', () => document.getElementById('quote').click()); stato();
   };
   // Nelle schede: probabilita' di combo e risultati esatti ricalcolate con le quote, quando ci sono.
-  const combo = (scheda, e) => {
+  const combo = (scheda, e, altro, nomeAltro) => {
     const righe = scheda.querySelectorAll('tr[data-c]'); if (!righe.length || !scheda.dataset.l) return;
-    const m = matrice(...scheda.dataset.l.split(' ').map(Number), e ? senzaMargine(e.o) : {});
+    const m = matrice(...scheda.dataset.l.split(' ').map(Number), e || altro ? senzaMargine((e || altro).o) : {});
     for (const r of righe) {
       const p = prob(m, r.dataset.c), t = r.querySelectorAll('td'), o = e?.o[r.dataset.c]; t[0].textContent = Math.round(100 * p) + '%'; t[1].textContent = p > 0.0005 ? num(1 / p) : '-';
-      if (o) t[1].append(' ', el('small', `paga ${num(o)}`, 'q'));
+      if (o) t[1].append(' ', el('small', `paga ${num(o)}`, 'q')); else if (altro?.o[r.dataset.c]) t[1].append(' ', el('small', `${nomeAltro} ${num(altro.o[r.dataset.c])}`, 'q'));
     }
   };
   return { avvia, aggiornata: stato, combo, componi, esiti, senzaMargine, matrice, prob, nome };
