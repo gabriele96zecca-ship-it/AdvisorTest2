@@ -67,15 +67,22 @@ const Schedina = (() => {
     const g = []; for (let x = top.g; x; x = x.prima) g.unshift({ id: x.m.id, m: x.m, ...x.e });
     return chiudi([...fisse, ...g].sort((a, b) => a.m.t - b.m.t));
   };
+  // Mai contro una favorita netta (oltre 10 punti sull'altra squadra), ne' per le quote ne' per il modello: con la prima in
+  // casa contro l'ultima restano 1, 1X, 12, i gol e le combo con questi, non X2.
+  const controFavorita = (k, p) => {
+    const segno = /^(1X|X2|12|1|X|2)(\+|$)/.exec(k)?.[1], scarto = p[1] - p[2]; if (!segno || !(Math.abs(scarto) > 0.10)) return false;
+    return !segno.includes(scarto > 0 ? '1' : '2');
+  };
   // tipo: 'tutte', 'semplici' o 'combo'. Le combo si contano sulle matrici dei risultati, una dalle quote e una dal modello.
-  // Esiti che possono entrare: quotati, credibili e che per il modello valgono almeno quanto dicono le quote.
+  // Esiti che possono entrare: quotati, credibili e che il modello non vede molto peggio delle quote.
   const esiti = (o, modello, stretto = true, tipo = 'semplici', gol = null) => {
-    const p = tipo === 'combo' ? {} : senzaMargine(o); modello = { ...modello };
+    const base = senzaMargine(o), p = tipo === 'combo' ? {} : { ...base }; modello = { ...modello };
     if (tipo !== 'semplici' && gol) {
-      const k = Object.keys(o).filter(x => x.includes('+')), a = k.length && matrice(...gol, senzaMargine(o)), b = k.length && matrice(...gol);
+      const k = Object.keys(o).filter(x => x.includes('+')), a = k.length && matrice(...gol, base), b = k.length && matrice(...gol);
       for (const x of k) { const q = prob(a, x); if (q >= 0.05) { p[x] = q; modello[x] = prob(b, x); } }
     }
-    return Object.keys(p).filter(k => o[k] >= 1.05 && modello[k] !== undefined && Math.abs(modello[k] - p[k]) <= 0.25 && (!stretto || modello[k] >= p[k]))
+    return Object.keys(p).filter(k => o[k] >= 1.05 && modello[k] !== undefined && Math.abs(modello[k] - p[k]) <= 0.25 && (!stretto || modello[k] >= 0.85 * p[k])
+      && !controFavorita(k, base) && !controFavorita(k, modello))
       .map(k => ({ k, o: o[k], p: p[k], modello: modello[k] }));
   };
 

@@ -13,10 +13,18 @@ const q = S.matrice(1.6, 1.1, -0.08, p); for (const k of ['1', 'X', '2', 'GG']) 
 // esiti: solo dove il modello e' d'accordo, mai con uno scarto da partita sbagliata
 const mod = { 1: 0.6, X: 0.2, 2: 0.2, GG: 0.9, NG: 0.1, '1X': 0.8, X2: 0.4, 12: 0.8 };
 assert.deepStrictEqual(S.esiti(o, mod).map(e => e.k).sort(), ['1', '12', '1X']);
-assert(S.esiti(o, mod, false).some(e => e.k === 'X')); assert(!S.esiti(o, mod, false).some(e => e.k === 'GG'));
+assert(!S.esiti(o, mod, false).some(e => e.k === 'X')); assert(!S.esiti(o, mod, false).some(e => e.k === 'GG'));
 const cb = { 1: 2.1, X: 3.3, 2: 3.5, 'O2.5': 1.9, 'U2.5': 1.85, '1+O2.5': 3.6 }, soloCombo = S.esiti(cb, { 1: 0.5 }, false, 'combo', [1.6, 1.1, -0.08]);
 assert.deepStrictEqual(soloCombo.map(e => e.k), ['1+O2.5']); vicino(soloCombo[0].modello, 0.29602, 1e-5); assert(soloCombo[0].p > 0.2 && soloCombo[0].p < 0.32);
 assert(!S.esiti(cb, { 1: 0.5 }, false, 'semplici', [1.6, 1.1, -0.08]).some(e => e.k.includes('+')));
+// Middlesbrough (prima) - Preston (ultima), 1 gennaio 2027: niente X2, 2 o X, nemmeno dentro le combo
+const boro = { 1: 1.42, X: 4.6, 2: 7, '1X': 1.1, X2: 2.7, 12: 1.17, 'O2.5': 1.7, 'U2.5': 2.1, GG: 1.85, NG: 1.9, 'O1.5': 1.2, 'U1.5': 4.2, 'X2+O1.5': 3.1, '1+O1.5': 1.6, 'X+GG': 5.5, 'GG+O2.5': 2.05, '12+O1.5': 1.4 };
+const mboro = { 1: 0.63, X: 0.22, 2: 0.15, '1X': 0.85, X2: 0.37, 12: 0.78, 'O2.5': 0.56, 'U2.5': 0.44, GG: 0.52, NG: 0.48, 'O1.5': 0.8, 'U1.5': 0.2 };
+for (const stretto of [true, false]) for (const tipo of ['tutte', 'combo', 'semplici']) {
+  const k = S.esiti(boro, mboro, stretto, tipo, [2.0, 0.9, -0.08]).map(e => e.k); assert(k.length); assert(!k.some(x => /^(X2|X|2)(\+|$)/.test(x)), k.join());
+  if (tipo !== 'combo') assert(k.includes('1')); if (tipo !== 'semplici') assert(k.includes('1+O1.5') && k.includes('GG+O2.5'));
+}
+assert(S.esiti({ 1: 2.7, X: 3.2, 2: 2.8 }, { 1: 0.36, X: 0.29, 2: 0.35 }, true).some(e => e.k === '2'));      // partita equilibrata: vale tutto
 // scelta: confronto con tutte le combinazioni possibili
 let seme = 7; const caso = () => (seme = seme * 16807 % 2147483647) / 2147483647;
 for (let giro = 0; giro < 60; giro++) {
