@@ -6,7 +6,7 @@ from html import escape
 
 import requests
 
-from .report import LABELS, pct, when
+from .report import LABELS, pct, title_of, when
 
 
 class TelegramError(Exception):
@@ -53,7 +53,7 @@ class Bot:
 
 
 def messaggio(pred: dict) -> str:
-    righe = [f"<b>{escape(pred['name'])}, {pred['matchday']}ª giornata</b>"]
+    righe = [f"<b>{escape(title_of(pred))}</b>"]
     giorno = None
     for m in pred["matches"]:
         data, _, ora = when(m).partition(", ")

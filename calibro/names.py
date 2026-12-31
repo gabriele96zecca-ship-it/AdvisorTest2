@@ -10,13 +10,60 @@ from __future__ import annotations
 import re
 import unicodedata
 
+def _l(country: str, name: str, **extra) -> dict:
+    return {"country": country, "name": name, **extra}
+
+
+# Chiavi: up = serie superiore, of/ds/fdorg = codici delle altre fonti, en = nome del
+# paese nei file "extra" di football-data.co.uk (un solo file con tutte le stagioni).
 LEAGUES = {
-    "I1": {"name": "Serie A", "fdorg": "SA", "of": "it.1", "ds": "serie-a", "tz": "Europe/Rome"},
-    "E0": {"name": "Premier League", "fdorg": "PL", "of": "en.1", "ds": "premier-league", "tz": "Europe/London"},
-    "SP1": {"name": "La Liga", "fdorg": "PD", "of": "es.1", "ds": "la-liga", "tz": "Europe/Madrid"},
-    "D1": {"name": "Bundesliga", "fdorg": "BL1", "of": "de.1", "ds": "bundesliga", "tz": "Europe/Berlin"},
-    "F1": {"name": "Ligue 1", "fdorg": "FL1", "of": "fr.1", "ds": "ligue-1", "tz": "Europe/Paris"},
+    "I1": _l("Italia", "Serie A", fdorg="SA", of="it.1", ds="serie-a", tz="Europe/Rome"),
+    "I2": _l("Italia", "Serie B", up="I1"),
+    "E0": _l("Inghilterra", "Premier League", fdorg="PL", of="en.1", ds="premier-league", tz="Europe/London"),
+    "E1": _l("Inghilterra", "Championship", up="E0", fdorg="ELC", of="en.2", tz="Europe/London"),
+    "E2": _l("Inghilterra", "League One", up="E1"),
+    "E3": _l("Inghilterra", "League Two", up="E2"),
+    "EC": _l("Inghilterra", "National League", up="E3"),
+    "SP1": _l("Spagna", "La Liga", fdorg="PD", of="es.1", ds="la-liga", tz="Europe/Madrid"),
+    "SP2": _l("Spagna", "Segunda División", up="SP1"),
+    "D1": _l("Germania", "Bundesliga", fdorg="BL1", of="de.1", ds="bundesliga", tz="Europe/Berlin"),
+    "D2": _l("Germania", "2. Bundesliga", up="D1"),
+    "F1": _l("Francia", "Ligue 1", fdorg="FL1", of="fr.1", ds="ligue-1", tz="Europe/Paris"),
+    "F2": _l("Francia", "Ligue 2", up="F1"),
+    "ARG": _l("Argentina", "Primera División", en="Argentina"),
+    "AUT": _l("Austria", "Bundesliga", en="Austria"),
+    "B1": _l("Belgio", "Pro League"),
+    "BRA": _l("Brasile", "Série A", en="Brazil", fdorg="BSA"),
+    "CHN": _l("Cina", "Super League", en="China"),
+    "DNK": _l("Danimarca", "Superliga", en="Denmark"),
+    "FIN": _l("Finlandia", "Veikkausliiga", en="Finland"),
+    "JPN": _l("Giappone", "J1 League", en="Japan"),
+    "G1": _l("Grecia", "Super League"),
+    "IRL": _l("Irlanda", "Premier Division", en="Ireland"),
+    "MEX": _l("Messico", "Liga MX", en="Mexico"),
+    "NOR": _l("Norvegia", "Eliteserien", en="Norway"),
+    "N1": _l("Paesi Bassi", "Eredivisie", fdorg="DED", of="nl.1", tz="Europe/Amsterdam"),
+    "POL": _l("Polonia", "Ekstraklasa", en="Poland"),
+    "P1": _l("Portogallo", "Primeira Liga", fdorg="PPL", of="pt.1", tz="Europe/Lisbon"),
+    "ROU": _l("Romania", "Superliga", en="Romania"),
+    "RUS": _l("Russia", "Premier League", en="Russia"),
+    "SC0": _l("Scozia", "Premiership"),
+    "SC1": _l("Scozia", "Championship", up="SC0"),
+    "SC2": _l("Scozia", "League One", up="SC1"),
+    "SC3": _l("Scozia", "League Two", up="SC2"),
+    "USA": _l("Stati Uniti", "MLS", en="USA"),
+    "SWE": _l("Svezia", "Allsvenskan", en="Sweden"),
+    "SWZ": _l("Svizzera", "Super League", en="Switzerland"),
+    "T1": _l("Turchia", "Süper Lig"),
 }
+BIG5 = ("I1", "E0", "SP1", "D1", "F1")
+
+
+def label(code: str) -> str:
+    """Nome da mostrare, con il paese fuori dai campionati piu' noti."""
+    lg = LEAGUES[code]
+    return lg["name"] if code in BIG5 or lg["country"] == "Italia" else f"{lg['name']} ({lg['country']})"
+
 
 # nome ufficiale -> altri modi in cui viene scritto
 ALIASES: dict[str, dict[str, list[str]]] = {
@@ -123,15 +170,45 @@ for _lg, _teams in ALIASES.items():
             _INDEX[_lg][_k] = _official
 
 
-def resolve(league: str, name: str, known: set[str] | None = None) -> str | None:
+def resolve(league: str, name: str, known: set[str] | None = None,
+            learned: dict[str, str] | None = None) -> str | None:
     """Nome ufficiale, oppure None se non c'e' una corrispondenza certa.
 
     ``known``: squadre gia' presenti nei risultati di football-data.co.uk (serve per
     le neopromosse non ancora in tabella, se il nome coincide esattamente).
+    ``learned``: corrispondenze ricavate dai risultati (vedi ``learn``).
     """
     k = key(name)
-    hit = _INDEX.get(league, {}).get(k)
+    hit = _INDEX.get(league, {}).get(k) or (learned or {}).get(k)
     if hit:
         return hit
     same = [t for t in known or () if key(t) == k]
     return same[0] if len(same) == 1 else None
+
+
+def learn(official: list[tuple], other: list[tuple]) -> dict[str, str]:
+    """Abbina i nomi di due fonti confrontando le PARTITE, non le parole.
+
+    Ogni elemento e' (giorno, casa, ospite, gol casa, gol ospite), con il giorno come
+    numero intero. Due squadre sono la stessa se le loro partite coincidono per data
+    (tolleranza un giorno), campo e risultato. Serve un vantaggio netto sul secondo
+    candidato e almeno 4 partite uguali, altrimenti il nome resta non riconosciuto.
+    """
+    index: dict[tuple, list[tuple]] = {}
+    for d, h, a, x, y in official:
+        for shift in (-1, 0, 1):
+            index.setdefault((d + shift, x, y), []).append((h, a))
+    votes: dict[str, dict[str, float]] = {}
+    for d, h, a, x, y in other:
+        pairs = index.get((d, x, y), ())
+        for side, name in ((0, h), (1, a)):
+            box = votes.setdefault(name, {})
+            for t in {p[side] for p in pairs}:
+                box[t] = box.get(t, 0) + 1
+    out: dict[str, str] = {}
+    for name, box in votes.items():
+        top = sorted(box.items(), key=lambda kv: -kv[1])[:2]
+        if top and top[0][1] >= 4 and (len(top) == 1 or top[0][1] >= 1.6 * top[1][1]):
+            out[key(name)] = top[0][0]
+    twice = {t for t in out.values() if list(out.values()).count(t) > 1}
+    return {k: t for k, t in out.items() if t not in twice}

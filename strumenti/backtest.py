@@ -16,29 +16,29 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from calibro import database as db            # noqa: E402
 from calibro import engine                    # noqa: E402
-from calibro.names import LEAGUES             # noqa: E402
-from calibro.sources import previous_season   # noqa: E402
+from calibro.names import BIG5, LEAGUES       # noqa: E402
+from calibro.service import newcomers         # noqa: E402
 
 
-def run(results: pd.DataFrame, seasons: list[str], params=engine.DEFAULT) -> pd.DataFrame:
+def run(results: pd.DataFrame, seasons: list[str], params=None, path=None) -> pd.DataFrame:
     hist = engine.clean_history(results)
     out = []
     for s in seasons:
         cur = hist[hist.season == s]
         if cur.empty:
             continue
-        prev = set(hist[hist.season == previous_season(s)].home_team)
         teams = sorted(set(cur.home_team) | set(cur.away_team))
-        promoted = set(teams) - prev if len(prev) >= 16 else set()
+        promoted, relegated = newcomers(cur.league.iloc[0], s, hist[hist.date <= cur.date.max()], set(teams), path)
         for _, week in cur.groupby((cur.date - pd.Timedelta(days=1)).dt.to_period("W")):
             try:
-                model = engine.fit_league(hist, teams, week.date.min(), params, promoted, clean=False)
+                model = engine.fit_league(hist, teams, week.date.min(), params, promoted, clean=False,
+                                          relegated=relegated, season=s)
             except ValueError:
                 continue
-            league = engine.markets_from_matrix(engine.score_matrix(model.avg_home, model.avg_away, params.rho))
+            league = engine.markets_from_matrix(engine.score_matrix(model.avg_home, model.avg_away, model.params.rho))
             for r in week.to_dict("records"):
                 lh, la = engine.expected_goals(model, r["home_team"], r["away_team"])
-                p = engine.markets_from_matrix(engine.score_matrix(lh, la, params.rho))
+                p = engine.markets_from_matrix(engine.score_matrix(lh, la, model.params.rho))
                 x, y = min(int(r["home_goals"]), engine.MAX_GOALS), min(int(r["away_goals"]), engine.MAX_GOALS)
                 won = {k: bool(m[x, y]) for k, m in engine._MASKS.items()}
                 pick = engine.main_pick(p, league)
@@ -74,7 +74,7 @@ def show(d: pd.DataFrame) -> None:
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
-    a.add_argument("--campionati", nargs="*", default=list(LEAGUES))
+    a.add_argument("--campionati", nargs="*", default=list(BIG5), help=f"codici: {' '.join(LEAGUES)}")
     a.add_argument("--stagioni", nargs="*")
     a.add_argument("--db")
     a = a.parse_args()
@@ -84,6 +84,10 @@ if __name__ == "__main__":
         if res.empty:
             print(f"{lg}: nessun dato, prima aggiorna dall'app")
             continue
-        parts.append(run(res, a.stagioni or sorted(res.season.unique())[-2:]))
+        parts.append(run(res, a.stagioni or list(res.groupby("season").date.min().sort_values().index[-2:]), path=a.db))
     if parts:
-        show(pd.concat(parts, ignore_index=True))
+        tutte = pd.concat(parts, ignore_index=True)
+        show(tutte)
+        if len(a.campionati) > 1:
+            t = tutte.groupby("league").agg(partite=("pick_ok", "size"), principale=("pick_ok", "mean"), segno=("sign_ok", "mean"))
+            print("\n" + t.round(3).to_string())

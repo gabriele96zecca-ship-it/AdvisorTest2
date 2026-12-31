@@ -1,6 +1,18 @@
 # Calibroadvicebet - Prossima giornata
 
-Prende le partite della prossima giornata di Serie A, Premier League, La Liga, Bundesliga e Ligue 1 e calcola la percentuale di 1, X, 2, 1X, X2, 12, GG, NG, Over/Under 0.5-4.5 e dei risultati esatti.
+Prende le prossime partite di **38 campionati** e calcola la percentuale di 1, X, 2, 1X, X2, 12, GG, NG, Over/Under 0.5-4.5 e dei risultati esatti. Il campionato si sceglie da un menù a tendina; la voce "Tutte le partite" le elenca insieme in ordine di orario.
+
+| Codici | Campionati |
+|---|---|
+| I1 I2 | Italia: Serie A, Serie B |
+| E0 E1 E2 E3 EC | Inghilterra: Premier League, Championship, League One, League Two, National League |
+| SP1 SP2, D1 D2, F1 F2 | Spagna, Germania, Francia: prima e seconda divisione |
+| N1 P1 B1 T1 G1 AUT SWZ | Paesi Bassi, Portogallo, Belgio, Turchia, Grecia, Austria, Svizzera |
+| SC0 SC1 SC2 SC3 IRL | Scozia (4 serie), Irlanda |
+| DNK SWE NOR FIN POL ROU RUS | Danimarca, Svezia, Norvegia, Finlandia, Polonia, Romania, Russia |
+| ARG BRA MEX USA CHN JPN | Argentina, Brasile, Messico, Stati Uniti, Cina, Giappone |
+
+Coppe e nazionali non ci sono: il modello confronta squadre dello stesso campionato e non saprebbe pesare un campionato contro un altro.
 
 ## Avvio (Windows)
 
@@ -41,7 +53,7 @@ Ricevi un messaggio per campionato, una volta per giornata, fra le 8 e le 22 e n
 - Se i risultati smettono di arrivare compare un avviso rosso e gli avvisi Telegram di quel campionato si fermano.
 - Se tutte le fonti sono giù resta online la pagina precedente.
 - GitHub sospende le esecuzioni programmate dopo 60 giorni senza modifiche al repository. Può succedere d'estate: ad agosto riattivale da **Actions > Pronostici > Enable workflow**.
-- Per togliere un campionato modifica la riga `LEGHE` in `.github/workflows/pronostici.yml`.
+- La riga `LEGHE` in `.github/workflows/pronostici.yml` decide per quali campionati arriva il messaggio Telegram. La pagina li mostra sempre tutti; per calcolarne solo alcuni aggiungi `CAMPIONATI: "I1,I2,E0"` accanto a `LEGHE`.
 
 In alternativa `app_giornata.py` funziona anche su Streamlit Community Cloud, che però mette in pausa l'app dopo 12 ore senza visite.
 
@@ -52,7 +64,8 @@ In alternativa `app_giornata.py` funziona anche su Streamlit Community Cloud, ch
 | Risultati, tiri in porta e quote Bet365 | football-data.co.uk | no |
 | Risultati e tiri, se il primo non risponde | football-datasets su GitHub | no |
 | Quote Bet365 del prossimo turno | football-data.co.uk, `fixtures.csv` | no |
-| Calendario | openfootball (date provvisorie, segnate con *) | no |
+| Calendario di Serie A, Premier, Championship, Liga, Bundesliga, Ligue 1, Eredivisie, Primeira Liga | openfootball (date provvisorie, segnate con *) | no |
+| Prossime partite di tutti gli altri | football-data.co.uk, solo a ridosso del turno | no |
 | Orari ufficiali | football-data.org | facoltativa |
 
 Le quote del turno vengono pubblicate di solito il venerdì per il fine settimana e il martedì per gli infrasettimanali. Prima di allora l'app scrive "non ancora pubblicate".
@@ -84,6 +97,10 @@ Il guadagno dei tiri in porta è piccolo ma presente in tutte e tre le stagioni 
 
 Su 160 partite di Serie A 2026/27 le quote Bet365 sono state più precise del modello (errore 0,930 contro 0,946). Puntare 1 euro su ogni EV positivo avrebbe reso -11%. Un EV alto indica più spesso un errore del modello che un'occasione.
 
+Gli altri campionati usano solo i gol, con coefficienti propri (`GOALS_ONLY`), a meno che nei file ci siano anche i tiri in porta. Verifica su 5.150 partite di 15 di loro: pronostico principale 71,7% (previsto 72,5%), segno secco 48,8%. Le seconde divisioni sono più equilibrate e più difficili. Su 18 campionati (National League, serie scozzesi minori e quasi tutti gli extraeuropei e nordici) non c'erano dati per la verifica: la pagina lo dice.
+
+Chi scende dalla serie superiore parte da un po' sopra la media (`relegated`), chi sale da un po' sotto.
+
 L'effetto stagione (`ridge_season`) è stato aggiunto dopo aver visto che nella Serie A 2026/27 si segna molto di più: sulle stagioni di taratura è neutro.
 
 La forma delle ultime 10 partite viene calcolata e mostrata, ma pesa 0 sui numeri: nelle prove a 0,10, 0,15 e 0,30 non migliorava il risultato. Si riattiva con `form_weight` in `calibro/engine.py`.
@@ -99,7 +116,7 @@ Per rifare la verifica sui tuoi dati: `python strumenti/backtest.py`.
 
 ## Test
 
-`python -m unittest discover test`: 46 prove, senza Internet.
+`python -m unittest discover test`: 59 prove, senza Internet.
 
 ## File
 

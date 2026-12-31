@@ -9,30 +9,31 @@ import sys
 from datetime import datetime
 
 from calibro import archivio, database as db, service, sito, telegram, updater
-from calibro.names import LEAGUES
+from calibro.names import BIG5, LEAGUES
 from calibro.sources import ROME
 
 SITO, AVVISI = db.ROOT / "sito", db.ROOT / "data" / "avvisi.json"
 
 
-def leghe() -> list[str]:
-    scelte = [x.strip().upper() for x in os.getenv("LEGHE", "").split(",") if x.strip()]
+def codici(variabile: str, altrimenti) -> list[str]:
+    """Elenco di campionati da una variabile d'ambiente, per esempio 'I1,I2,E0'."""
+    scelte = [x.strip().upper() for x in os.getenv(variabile, "").split(",") if x.strip()]
     ignote = [x for x in scelte if x not in LEAGUES]
     if ignote:
-        sys.exit(f"LEGHE contiene codici sconosciuti: {ignote}. Validi: {list(LEAGUES)}")
-    return scelte or list(LEAGUES)
+        sys.exit(f"{variabile} contiene codici sconosciuti: {ignote}. Validi: {list(LEAGUES)}")
+    return scelte or list(altrimenti)
 
 
 def prepara(now=None, db_path=None, storico=None, dest=None, avvisi=None, **fetch_kw) -> list[dict]:
     now = now or datetime.now(ROME)
-    codici = leghe()
-    rapporto = updater.update_all(codici, path=db_path, now=now, **fetch_kw)
+    calcolo, con_avviso = codici("CAMPIONATI", LEAGUES), codici("LEGHE", BIG5)
+    rapporto = updater.update_all(calcolo, path=db_path, now=now, **fetch_kw)
     for r in rapporto:
         print(f"{'ok ' if r['ok'] else 'NO '} {r['league']:4}{r['source']:30} risultati {r['results']:4} "
               f"calendario {r['fixtures']:4} quote {r['odds']:3}  {r['message']}")
     if not any(r["ok"] and (r["results"] or r["fixtures"]) for r in rapporto):
         sys.exit("Nessuna fonte ha risposto: la pagina pubblicata resta quella di prima.")
-    preds = [service.predict_league(lg, db_path, now) for lg in codici]
+    preds = [service.predict_league(lg, db_path, now) for lg in calcolo]
     for p in preds:
         p["record"] = archivio.bilancio(p["league"], db_path, storico)
         print(f"{p['name']}: {len(p['matches'])} pronostici, risultati fino al {p['last_result']}"
@@ -41,8 +42,9 @@ def prepara(now=None, db_path=None, storico=None, dest=None, avvisi=None, **fetc
     sito.costruisci(preds, now, dest or SITO)
     avvisi = avvisi or AVVISI
     avvisi.parent.mkdir(parents=True, exist_ok=True)
-    avvisi.write_text(json.dumps([telegram.messaggio(p) for p in nuove], ensure_ascii=False), encoding="utf-8")
-    print(f"Giornate registrate adesso: {[p['name'] for p in nuove]}")
+    avvisi.write_text(json.dumps([telegram.messaggio(p) for p in nuove if p["league"] in con_avviso],
+                                 ensure_ascii=False), encoding="utf-8")
+    print("Registrate adesso: " + (", ".join(f"{p['name']} ({len(p['matches'])})" for p in nuove) or "nessuna partita"))
     return nuove
 
 

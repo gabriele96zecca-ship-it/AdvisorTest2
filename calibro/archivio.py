@@ -1,6 +1,6 @@
 """Registro pubblico dei pronostici (storico/pronostici.csv).
 
-Una giornata viene scritta UNA volta, prima che inizi, e non si modifica piu': il
+Una partita viene scritta UNA volta, prima che inizi, e non si modifica piu': il
 bilancio mostrato e' quindi reale. Serve anche a non mandare due volte lo stesso avviso.
 """
 from __future__ import annotations
@@ -28,24 +28,34 @@ def leggi(path: Path | None = None) -> list[dict]:
         return list(csv.DictReader(f))
 
 
+def _giorno(testo: str) -> datetime:
+    return datetime.fromisoformat(testo[:10])
+
+
 def registra(preds: list[dict], now: datetime | None = None, path: Path | None = None) -> list[dict]:
-    """Scrive le giornate che iniziano entro 30 ore. Restituisce quelle nuove."""
+    """Scrive le partite dei turni che iniziano entro 30 ore. Restituisce solo quelle nuove."""
     now, path = now or datetime.now(ROME), Path(path or FILE)
     if now.hour not in ORE:
         return []
-    fatte = {(r["league"], r["season"], r["matchday"]) for r in leggi(path)}
+    fatte: dict[tuple, list[datetime]] = {}
+    for r in leggi(path):
+        fatte.setdefault((r["league"], r["home_team"], r["away_team"]), []).append(_giorno(r["kickoff"]))
     nuove, righe = [], []
     for p in preds:
-        chiave = (p["league"], p["season"], str(p["matchday"] or ""))
-        if not p["matches"] or p["stale"] or p["matchday"] is None or chiave in fatte:
+        if not p["matches"] or p["stale"] or min(m["kickoff"] for m in p["matches"]) - now > ANTICIPO:
             continue
-        if min(m["kickoff"] for m in p["matches"]) - now > ANTICIPO:
+        # stessa partita gia' registrata: anche se nel frattempo e' slittata di qualche giorno
+        partite = [m for m in p["matches"] if not any(
+            abs((_giorno(m["kickoff"].isoformat()) - g).days) <= 20
+            for g in fatte.get((p["league"], m["home_team"], m["away_team"]), ()))]
+        if not partite:
             continue
-        nuove.append(p)
-        for m in p["matches"]:
+        nuove.append({**p, "matches": partite})
+        for m in partite:
             q = m["probs"]
             righe.append(dict(zip(FIELDS, [
-                now.isoformat(timespec="minutes"), *chiave, m["kickoff"].isoformat(timespec="minutes"),
+                now.isoformat(timespec="minutes"), p["league"], p["season"], str(p["matchday"] or ""),
+                m["kickoff"].isoformat(timespec="minutes"),
                 m["home_team"], m["away_team"], m["pick"], *(f"{v:.4f}" for v in (
                     m["pick_prob"], q["1"], q["X"], q["2"], q["O2.5"], q["GG"]))])))
     if righe:
@@ -60,15 +70,23 @@ def registra(preds: list[dict], now: datetime | None = None, path: Path | None =
 
 
 def bilancio(league: str, db_path=None, path: Path | None = None) -> dict:
-    """Quanti pronostici principali registrati sono usciti davvero."""
-    res = {(r.season, r.home_team, r.away_team): (int(r.home_goals), int(r.away_goals))
-           for r in db.get_results(league, db_path).itertuples()}
+    """Quanti pronostici principali registrati sono usciti davvero.
+
+    Vale il primo risultato fra le due squadre dal giorno della registrazione in poi.
+    """
+    mie = [r for r in leggi(path) if r["league"] == league]
+    res: dict[tuple, list[tuple]] = {}
+    if mie:
+        for r in db.get_results(league, db_path).itertuples():
+            res.setdefault((r.home_team, r.away_team), []).append((r.date, int(r.home_goals), int(r.away_goals)))
     n = won = 0
-    for r in leggi(path):
-        gol = res.get((r["season"], r["home_team"], r["away_team"]))
-        if r["league"] != league or gol is None:
+    usati = set()
+    for r in mie:
+        dopo = sorted(x for x in res.get((r["home_team"], r["away_team"]), ()) if x[0] >= r["registrato"][:10])
+        if not dopo or (r["home_team"], r["away_team"], dopo[0][0]) in usati:
             continue
-        x, y = (min(g, engine.MAX_GOALS) for g in gol)
+        usati.add((r["home_team"], r["away_team"], dopo[0][0]))
+        x, y = (min(g, engine.MAX_GOALS) for g in dopo[0][1:])
         n += 1
         won += bool(engine._MASKS[r["pick"]][x, y])
     return {"n": n, "won": won}

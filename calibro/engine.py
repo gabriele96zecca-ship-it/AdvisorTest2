@@ -26,7 +26,7 @@ con ``strumenti/backtest.py`` su stagioni passate, non a occhio):
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -48,6 +48,7 @@ class Params:
     ridge_season: float = 300.0   # freno sull'effetto stagione (annate con piu' o meno gol)
     promoted_att: float = -0.22   # punto di partenza delle neopromosse
     promoted_def: float = -0.20
+    relegated: float = 0.15       # punto di partenza di chi scende dalla serie superiore
     # Peso della forma (ultime 10) sui gol attesi. Provato a 0.10, 0.15 e 0.30:
     # la previsione PEGGIORA, perche' il dimezzamento nel tempo tiene gia' conto
     # delle partite recenti. Resta 0: la forma si calcola e si mostra soltanto.
@@ -154,17 +155,31 @@ def goals_with_shots(hist: pd.DataFrame, w: np.ndarray, years: np.ndarray,
     return out[0], out[1]
 
 
+def shots_share(hist: pd.DataFrame) -> float:
+    """Quota di partite con i tiri in porta."""
+    if "home_sot" not in hist or "away_sot" not in hist or hist.empty:
+        return 0.0
+    return float((hist.home_sot.notna() & hist.away_sot.notna()).mean())
+
+
 def fit_league(history: pd.DataFrame, teams: list[str] | None = None,
                ref_date=None, params: Params | None = None,
-               promoted: set[str] | None = None, clean: bool = True) -> LeagueModel:
-    """Stima le forze usando SOLO partite precedenti a ``ref_date``."""
-    params = params or DEFAULT
+               promoted: set[str] | None = None, clean: bool = True,
+               relegated: set[str] | None = None, season: str | None = None) -> LeagueModel:
+    """Stima le forze usando SOLO partite precedenti a ``ref_date``.
+
+    ``season``: stagione delle partite da prevedere. Se lo storico ha la colonna
+    ``season`` si usa quella (serve ai campionati che vanno da gennaio a dicembre),
+    altrimenti si ricava dalla data.
+    """
     hist = clean_history(history) if clean else history
     ref = pd.Timestamp(ref_date) if ref_date is not None else pd.Timestamp.now().normalize()
     age = (ref - hist.date).dt.days
-    hist = hist[(hist.date < ref) & (age <= params.max_age_days)]
+    hist = hist[(hist.date < ref) & (age <= (params or DEFAULT).max_age_days)]
     if len(hist) < 30:
         raise ValueError(f"Storico insufficiente: {len(hist)} partite (ne servono almeno 30)")
+    if params is None:      # senza tiri in porta servono i coefficienti tarati sui soli gol
+        params = DEFAULT if shots_share(hist) >= 0.5 else GOALS_ONLY
 
     names = sorted(set(hist.home_team) | set(hist.away_team) | set(teams or []))
     idx = {t: i for i, t in enumerate(names)}
@@ -176,7 +191,10 @@ def fit_league(history: pd.DataFrame, teams: list[str] | None = None,
 
     # matrice del disegno: prima le righe "gol casa", poi le righe "gol trasferta"
     n = len(hist)
-    years = (hist.date.dt.year - (hist.date.dt.month < 7)).to_numpy()
+    if season is not None and "season" in hist:
+        years, this_year = hist.season.astype(str).to_numpy(), str(season)
+    else:
+        years, this_year = (hist.date.dt.year - (hist.date.dt.month < 7)).to_numpy(), ref.year - (ref.month < 7)
     seasons = sorted(set(years))
     first_s = 2 + 2 * k
     size = first_s + len(seasons)
@@ -198,6 +216,9 @@ def fit_league(history: pd.DataFrame, teams: list[str] | None = None,
         if t in idx:
             prior[2 + idx[t]] = params.promoted_att
             prior[2 + k + idx[t]] = params.promoted_def
+    for t in relegated or ():
+        if t in idx:
+            prior[2 + idx[t]] = prior[2 + k + idx[t]] = params.relegated
     # Due freni distinti: (attacco + difesa) decide chi vince, (attacco - difesa)
     # decide quanti gol si vedono. Il secondo segnale e' piu' rumoroso.
     pen = np.zeros((size, size))
@@ -222,7 +243,6 @@ def fit_league(history: pd.DataFrame, teams: list[str] | None = None,
         if np.abs(step).max() < 1e-8:
             break
     # medie gol del campionato riportate al livello della stagione in corso
-    this_year = ref.year - (ref.month < 7)
     season_col = first_s + seasons.index(this_year) if this_year in seasons else None
     shift = (beta[season_col] if season_col is not None else 0.0) - np.average(beta[s_col], weights=w)
     avg_h, avg_a = avg_h * math.exp(shift), avg_a * math.exp(shift)
@@ -455,3 +475,5 @@ def predict_match(row: dict, model: LeagueModel) -> dict:
 
 
 DEFAULT = Params()
+# Campionati senza tiri in porta: coefficienti tarati sui soli gol.
+GOALS_ONLY = replace(DEFAULT, half_life=300.0, ridge=8.0, ridge_goals=40.0, sot_weight=0.0)

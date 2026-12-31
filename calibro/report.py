@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
+from .names import BIG5, LEAGUES
+
 DAYS = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
 MONTHS = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
 
@@ -12,7 +14,10 @@ LABELS = {"1": "1", "X": "X", "2": "2", "1X": "1X", "X2": "X2", "12": "12", "GG"
 GROUPS = [("Doppia chance", ("1X", "X2", "12")), ("Goal", ("GG", "NG")),
           ("1.5 gol", ("O1.5", "U1.5")), ("2.5 gol", ("O2.5", "U2.5")), ("3.5 gol", ("O3.5", "U3.5"))]
 
-# Misurato con strumenti/backtest.py su stagioni non usate per la taratura.
+# Misurato su stagioni non usate per la taratura: ACCURACY i 5 campionati maggiori (con i tiri
+# in porta), OTHERS altri 15 campionati (solo gol).
+OTHERS = {"n": 5150, "pick": 71.7, "sign": 48.8}
+VERIFIED = {"E1", "E2", "E3", "D2", "I2", "SP2", "F2", "N1", "P1", "B1", "T1", "G1", "SC0", "AUT", "BRA"}
 ACCURACY = {"n": 4258, "pick": 73.9, "pick_exp": 72.1, "sign": 52.5, "ou": 57.2, "gg": 55.8,
             "ev_n": 160, "ev_bets": 188, "ev_roi": -11}
 
@@ -23,6 +28,25 @@ def explain(k: str, home: str, away: str) -> str:
             "GG": "segnano entrambe", "NG": "almeno una non segna",
             "O1.5": "almeno 2 gol", "O2.5": "almeno 3 gol", "U2.5": "al massimo 2 gol",
             "U3.5": "al massimo 3 gol"}.get(k, LABELS[k])
+
+
+def thousands(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+def trust(league: str) -> str:
+    """Quanto e' stato verificato il metodo su questo campionato."""
+    if league in BIG5:
+        a = ACCURACY
+        return (f"Nella verifica su {thousands(a['n'])} partite passate dei 5 campionati maggiori il pronostico principale "
+                f"è uscito il {a['pick']:.0f}% delle volte e il segno secco 1X2 il {a['sign']:.0f}%.")
+    o = OTHERS
+    text = (f"su {thousands(o['n'])} partite di 15 campionati minori il pronostico principale è uscito il "
+            f"{o['pick']:.0f}% delle volte e il segno secco 1X2 il {o['sign']:.0f}%.")
+    if league in VERIFIED:
+        return ("Nella verifica " + text
+                + (" Le serie inferiori sono più equilibrate e quindi più difficili da prevedere." if "up" in LEAGUES[league] else ""))
+    return "Su questo campionato il metodo non è stato verificato. Altrove, " + text
 
 
 def pct(p: float) -> str:
@@ -79,7 +103,11 @@ DARK = """{--field:#062a1a;--stripe:#08321f;--card:#10201a;--ink:#eaf4ee;--soft:
  --b1:#38b97c;--bx:#6d8478;--b2:#6fa8dc}"""
 
 
-def card(m: dict) -> str:
+def title_of(pred: dict) -> str:
+    return pred["name"] + (f", {pred['matchday']}ª giornata" if pred["matchday"] else ", prossime partite")
+
+
+def card(m: dict, anchor: str = "") -> str:
     e, p = escape, m["probs"]
     h, a = e(m["home_team"]), e(m["away_team"])
     bar = "".join(f'<i style="width:{100 * p[k]:.1f}%;background:var(--b{c})"></i>'
@@ -105,7 +133,7 @@ def card(m: dict) -> str:
         rows.append(("Attenzione", e("; ".join(m["warnings"]))))
     info = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows)
     start = m["kickoff"].isoformat() if m["time_confirmed"] else ""
-    return (f'<article data-k="{start}"><div><div class="t">{when(m)}</div><h2>{h} - {a}</h2></div>'
+    return (f'<article id="{anchor}" data-k="{start}"><div><div class="t">{when(m)}</div><h2>{h} - {a}</h2></div>'
             f'<div class="pick"><div class="big">{LABELS[m["pick"]]}</div>'
             f'<span>{e(explain(m["pick"], m["home_team"], m["away_team"]))}</span>'
             f'<div class="big">{pct(m["pick_prob"])}</div></div>'
@@ -114,13 +142,11 @@ def card(m: dict) -> str:
 
 
 def body(pred: dict) -> str:
-    title = escape(pred["name"]) + (f", {pred['matchday']}ª giornata" if pred["matchday"] else "")
+    title = escape(title_of(pred))
     upd = ""
     if pred["last_result"]:
         d = datetime.fromisoformat(pred["last_result"])
         upd = f" Risultati aggiornati al {d.day} {MONTHS[d.month - 1]} {d.year}."
-    a = ACCURACY
-    n = f"{a['n']:,}".replace(",", ".")
     alert, rest = (pred["notes"][:1], pred["notes"][1:]) if pred.get("stale") else ([], pred["notes"])
     alert = "".join(f'<p class="al">{escape(x)}</p>' for x in alert)
     notes = "".join(f"<p>{escape(x)}</p>" for x in rest)
@@ -130,15 +156,14 @@ def body(pred: dict) -> str:
                   f"({100 * r['won'] / r['n']:.0f}%).</p>")
     return (f'<div class="cb"><header><h1>{title}</h1><p>In giallo il pronostico principale: l\'esito più '
             f'significativo fra quelli sopra il 60%.{upd}</p>{alert}</header>'
-            f'<div class="grid">{"".join(card(m) for m in pred["matches"])}</div>'
-            f'<div class="note">{notes}<p><b>Quanto fidarsi.</b> Nella verifica su {n} partite passate il '
-            f'pronostico principale è uscito il {a["pick"]:.0f}% delle volte e il segno secco 1X2 il {a["sign"]:.0f}%. '
+            f'<div class="grid">{"".join(card(m, f"{pred['league']}-{i}") for i, m in enumerate(pred["matches"]))}</div>'
+            f'<div class="note">{notes}<p><b>Quanto fidarsi.</b> {escape(trust(pred["league"]))} '
             f'Le quote Bet365 restano più precise del modello: sono stime statistiche, non certezze.</p>'
             f'<p>Dati: football-data.co.uk, football-datasets, football-data.org, openfootball.</p></div></div>')
 
 
 def page(pred: dict) -> str:
-    title = f"Pronostici {pred['name']}" + (f" {pred['matchday']}ª giornata" if pred["matchday"] else "")
+    title = f"Pronostici {title_of(pred)}"
     return f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><title>{escape(title)}</title>
 <meta name="claude:search" content="Pronostici di calcio partita per partita: per ogni incontro 1, X, 2, doppia chance, GG/NG, Over e Under con la percentuale, risultati esatti e gol attesi. Schede bianche su un campo da calcio verde, pronostico principale evidenziato in giallo.">

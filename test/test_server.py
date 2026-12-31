@@ -12,7 +12,7 @@ import requests
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import pubblica                                                             # noqa: E402
 from calibro import archivio, database as db, service, telegram             # noqa: E402
-from calibro.names import LEAGUES                                           # noqa: E402
+from calibro.names import BIG5, LEAGUES                                     # noqa: E402
 from test_app import HEAD, NOW, TEAMS, Base, Resp, Web, web_ok              # noqa: E402
 
 VIGILIA = NOW.replace(year=2027, month=1, day=2, hour=11, minute=17)       # il giorno prima del 3 gennaio
@@ -72,11 +72,21 @@ class Server(Base):
     def test_pagina_completa(self):
         self.gira(NOW)
         html = (self.dest / "index.html").read_text(encoding="utf-8")
-        self.assertEqual(html.count("<article"), 45)
-        for lg in LEAGUES.values():
-            self.assertIn(f">{lg['name']}</a>", html)
+        self.assertEqual(sum((self.dest / "c" / f"{lg}.html").read_text(encoding="utf-8").count("<article") for lg in LEAGUES), 45)
+        self.assertEqual(html.count("<option"), len(LEAGUES) + 1)
+        self.assertEqual(html.count("<optgroup"), len({x["country"] for x in LEAGUES.values()}))
+        self.assertIn('<option value="I1" selected>Serie A (9)</option>', html)
+        self.assertIn('<option value="I2">Serie B - in attesa</option>', html)
+        for lg in [*LEAGUES, "TUTTE"]:
+            self.assertTrue((self.dest / "c" / f"{lg}.html").exists())
+        tutte = (self.dest / "c" / "TUTTE.html").read_text(encoding="utf-8")
+        self.assertEqual(tutte.count("data-a="), 45)
+        self.assertIn("45 partite in 5 campionati", tutte)
+        serie_a = (self.dest / "c" / "I1.html").read_text(encoding="utf-8")
+        for i in range(9):          # ogni riga dell'elenco porta a una scheda esistente
+            self.assertIn(f'id="I1-{i}"', serie_a)
         d = json.loads((self.dest / "dati.json").read_text(encoding="utf-8"))
-        self.assertEqual([len(c["partite"]) for c in d["campionati"]], [9] * 5)
+        self.assertEqual({c["codice"]: len(c["partite"]) for c in d["campionati"] if c["partite"]}, dict.fromkeys(BIG5, 9))
         man = json.loads((self.dest / "manifest.webmanifest").read_text(encoding="utf-8"))
         for i in man["icons"]:
             self.assertTrue((self.dest / i["src"]).exists())
@@ -93,10 +103,11 @@ class Server(Base):
         t = TEAMS["I1"]
         with db.connect(self.path) as c:
             db.upsert_fixtures(c, [{"league": "I1", "season": "2627", "home_team": t[i + 1], "away_team": t[i], "matchday": 15,
-                                    "kickoff": "2026-12-10T18:00:00+01:00", "time_confirmed": 0, "source": "x"} for i in range(0, 10, 2)])
+                                    "kickoff": "2026-12-20T18:00:00+01:00", "time_confirmed": 0, "source": "x"} for i in range(0, 10, 2)])
         self.storico.unlink()
         self.assertNotIn("I1", [p["league"] for p in self.gira(VIGILIA)])
-        self.assertIn("non usarli", (self.dest / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("non usarli", (self.dest / "c" / "I1.html").read_text(encoding="utf-8"))
+        self.assertIn("Esclusi perché i risultati non si aggiornano: Serie A.", (self.dest / "c" / "TUTTE.html").read_text(encoding="utf-8"))
 
     def test_sosta_invernale_non_e_un_allarme(self):
         self.gira(NOW)
@@ -104,9 +115,20 @@ class Server(Base):
 
     def test_leghe_scelte(self):
         with mock.patch.dict(os.environ, {"LEGHE": "i1, e0"}):
-            self.assertEqual(pubblica.leghe(), ["I1", "E0"])
+            self.assertEqual(pubblica.codici("LEGHE", BIG5), ["I1", "E0"])
         with mock.patch.dict(os.environ, {"LEGHE": "XX"}), self.assertRaises(SystemExit):
-            pubblica.leghe()
+            pubblica.codici("LEGHE", BIG5)
+
+    def test_avvisi_solo_per_i_campionati_scelti(self):
+        with mock.patch.dict(os.environ, {"LEGHE": "I1"}):
+            self.assertEqual(len(self.gira(VIGILIA)), 5)                      # registrati tutti
+        self.assertEqual(len(json.loads(self.avvisi.read_text(encoding="utf-8"))), 1)
+
+    def test_partita_rinviata_di_poco_non_registrata_due_volte(self):
+        self.gira(VIGILIA)
+        with db.connect(self.path) as c:
+            c.execute("UPDATE fixtures SET kickoff = '2027-01-06T18:00:00+01:00', time_confirmed = 1 WHERE league = 'I1'")
+        self.assertEqual(self.gira(VIGILIA.replace(day=5)), [])
 
     def avvisa(self, tg, **env):
         base = {"TELEGRAM_TOKEN": "123:SEGRETO", "TELEGRAM_CHAT_ID": "7", "PAGINA": "https://x.github.io/y/"}

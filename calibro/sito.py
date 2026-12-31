@@ -9,44 +9,65 @@ from pathlib import Path
 
 from . import database as db
 from . import engine
-from .report import CSS, DARK, MONTHS, body
+from .names import LEAGUES
+from .report import CSS, DARK, DAYS, LABELS, MONTHS, body, pct, thousands
 
 WEB = db.ROOT / "web"
+TUTTE = "TUTTE"
 
 EXTRA = """
 :root{color-scheme:light dark}body{margin:0;background:#0a5c36;overflow-x:clip;font:16px/1.45 Barlow,'Segoe UI',system-ui,sans-serif}
-nav{position:sticky;top:0;z-index:2;background:#07402a;display:flex;gap:4px;overflow-x:auto;padding:8px max(12px,3vw);scrollbar-width:none}
-nav a{flex:none;color:#e4f2ea;text-decoration:none;padding:10px 14px;border-radius:4px;min-height:44px;box-sizing:border-box;white-space:nowrap}
-nav a[aria-current]{background:#ffd21f;color:#1c1600;font-weight:600}
-nav a:focus-visible{outline:3px solid #fff;outline-offset:-3px}
-.js section{display:none}.js section.on{display:block}
-.cb article.via{opacity:.6}
+nav{position:sticky;top:0;z-index:2;background:#07402a;padding:8px max(16px,3vw)}
+nav label{display:flex;align-items:center;gap:12px;max-width:1240px;margin:auto;color:#e4f2ea}
+nav select{flex:1;min-width:0;max-width:460px;min-height:48px;font:600 17px Barlow,'Segoe UI',system-ui,sans-serif;color:#1c1600;
+ background:#ffd21f url("data:image/svg+xml,%%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%%3E%%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%%231c1600' stroke-width='2'/%%3E%%3C/svg%%3E") no-repeat right 14px center;
+ border:0;border-radius:4px;padding:0 38px 0 14px;appearance:none;-webkit-appearance:none;text-overflow:ellipsis}
+nav select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+nav option,nav optgroup{background:#fff;color:#0d1f16}
+main{min-height:70vh}
+.cb article{scroll-margin-top:76px}.cb article.via{opacity:.6}
+.cb .day{max-width:1240px;margin:0 auto 16px;background:var(--card);border-radius:6px;padding:14px 16px 6px}
+.cb .day h2{margin:0 0 6px}
+.cb .day a{display:grid;grid-template-columns:48px 1fr auto;gap:2px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}
+.cb .day a.via{display:none}
+.cb .day time{color:var(--soft);font-size:15px;font-variant-numeric:tabular-nums}
+.cb .day b{font-weight:600;overflow-wrap:anywhere}.cb .day small{display:block;color:var(--soft);font-size:14px}
+.cb .day strong{background:var(--mark);color:var(--markink);border-radius:3px;padding:4px 8px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.msg{color:#fff;padding:32px max(16px,3vw);max-width:60ch}
 footer{color:#e4f2ea;padding:0 max(16px,3vw) 28px;font-size:14px}
 .cb{padding-bottom:16px}
 @media(prefers-color-scheme:dark){.cb%s body,footer{background:#062a1a}nav{background:#04190f}}
 """ % DARK
 
 JS = """{
-document.documentElement.classList.add('js');
-const links=[...document.querySelectorAll('nav a')],secs=[...document.querySelectorAll('section')];
-const save=v=>{try{localStorage.setItem('lega',v)}catch{}},load=()=>{try{return localStorage.getItem('lega')}catch{return null}};
-const show=()=>{const want=location.hash.slice(1)||load(),s=secs.find(x=>x.id===want)||secs[0];if(!s)return;
- secs.forEach(x=>x.classList.toggle('on',x===s));
- links.forEach(a=>a.hash==='#'+s.id?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));save(s.id)};
-links.forEach(a=>a.addEventListener('click',e=>{e.preventDefault();history.replaceState(null,'',a.hash);show();scrollTo(0,0)}));
-addEventListener('hashchange',show);show();
-const started=()=>document.querySelectorAll('article[data-k]:not(.via)').forEach(a=>{
- if(a.dataset.k&&Date.parse(a.dataset.k)<Date.now()){a.classList.add('via');a.querySelector('.t').append(' (già iniziata)')}});
-started();
+const sel=document.getElementById('campionato'),box=document.querySelector('main');
+const codes=[...sel.options].map(o=>o.value);
+const save=v=>{try{localStorage.setItem('campionato',v)}catch{}},load=()=>{try{return localStorage.getItem('campionato')}catch{return null}};
+const pick=()=>[location.hash.slice(1),load()].find(v=>codes.includes(v))||sel.value;
+const started=()=>box.querySelectorAll('[data-k]:not(.via)').forEach(a=>{
+ if(a.dataset.k&&Date.parse(a.dataset.k)<Date.now()){a.classList.add('via');a.querySelector('.t')?.append(' (già iniziata)')}
+ }),empty=()=>box.querySelectorAll('.day').forEach(d=>{d.hidden=!d.querySelector('a:not(.via)')});
+let now='',turn=0;
+const show=async goto=>{const c=pick(),mine=++turn;sel.value=c;save(c);
+ if(c!==now){try{const r=await fetch('c/'+c+'.html',{cache:'no-cache'});if(!r.ok)throw 0;const t=await r.text();if(mine!==turn)return;box.innerHTML=t;now=c}
+  catch{if(mine!==turn)return;now='';box.innerHTML='<p class="msg">Questo campionato non è ancora salvato sul telefono. Controlla la connessione e sceglilo di nuovo.</p>'}
+  started();empty()}
+ const el=goto&&document.getElementById(goto);el?el.scrollIntoView():scrollTo(0,0)};
+sel.addEventListener('change',()=>{history.replaceState(null,'','#'+sel.value);show()});
+box.addEventListener('click',e=>{const a=e.target.closest('a[data-a]');if(!a)return;e.preventDefault();
+ history.pushState(null,'','#'+a.dataset.a.replace(/-\\d+$/,''));show(a.dataset.a)});
+addEventListener('popstate',()=>show());
+if(!codes.includes(location.hash.slice(1)))history.replaceState(null,'','#'+pick());
+show();
 const mine=document.body.dataset.v;
-const check=async()=>{started();try{const r=await fetch('dati.json',{cache:'no-store'});if(r.ok&&(await r.json()).generato!==mine)location.reload()}catch{}};
+const check=async()=>{started();empty();try{const r=await fetch('versione.json',{cache:'no-store'});if(r.ok&&(await r.json()).generato!==mine)location.reload()}catch{}};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }"""
 
-# Prima la rete, poi la copia salvata: senza connessione resta l'ultima versione vista.
-SW = """const C='giornata-1';
-self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','dati.json','icona-192.png'])).then(()=>self.skipWaiting())));
+# Prima la rete, poi la copia salvata: senza connessione restano i campionati gia' aperti.
+SW = """const C='giornata-2';
+self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','versione.json','icona-192.png','c/TUTTE.html','c/I1.html'])).catch(()=>{}).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
  e.respondWith(fetch(e.request).then(r=>{if(r.ok){const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(e.request,k)))}return r})
@@ -62,19 +83,57 @@ MANIFEST = {
               {"src": "icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}
 
 
-def slug(name: str) -> str:
-    return name.lower().replace(" ", "-")
-
-
 def vuota(pred: dict) -> str:
     notes = "".join(f"<p>{escape(n)}</p>" for n in pred["notes"])
-    return f'<div class="cb"><header><h1>{escape(pred["name"])}</h1><p>Nessuna partita in programma.</p></header><div class="note">{notes}</div></div>'
+    return (f'<div class="cb"><header><h1>{escape(pred["name"])}</h1><p>Nessuna partita da mostrare.</p></header>'
+            f'<div class="note">{notes}</div></div>')
+
+
+def tutte(preds: list[dict], record: dict) -> str:
+    """Elenco di tutte le partite in ordine di orario; toccandone una si apre la sua scheda."""
+    righe = sorted(((m["kickoff"], p["league"], i, p, m) for p in preds if not p["stale"]
+                    for i, m in enumerate(p["matches"])), key=lambda x: x[:3])
+    giorni: dict = {}
+    for k, _, i, p, m in righe:
+        dove = p["name"] if f"({p['country']})" in p["name"] else f"{p['name']}, {p['country']}"
+        start = k.isoformat() if m["time_confirmed"] else ""
+        giorni.setdefault(k.date(), []).append(
+            f'<a href="#{p["league"]}" data-a="{p["league"]}-{i}" data-k="{start}">'
+            f'<time>{f"{k:%H:%M}" if m["time_confirmed"] else "*"}</time>'
+            f'<span><b>{escape(m["home_team"])} - {escape(m["away_team"])}</b><small>{escape(dove)}</small></span>'
+            f'<strong>{LABELS[m["pick"]]} {pct(m["pick_prob"])}</strong></a>')
+    blocchi = "".join(f'<section class="day"><h2>{DAYS[g.weekday()]} {g.day} {MONTHS[g.month - 1]}</h2>{"".join(r)}</section>'
+                      for g, r in giorni.items())
+    n = len({p["league"] for *_, p, _ in righe})
+    fermi = [p["name"] for p in preds if p["stale"] and p["matches"]]
+    note = f"<p>Esclusi perché i risultati non si aggiornano: {escape(', '.join(fermi))}.</p>" if fermi else ""
+    if record["n"]:
+        note += (f"<p><b>Bilancio reale, tutti i campionati.</b> Pronostici principali usciti finora: {thousands(record['won'])} su "
+                 f"{thousands(record['n'])} ({100 * record['won'] / record['n']:.0f}%).</p>")
+    return (f'<div class="cb"><header><h1>Tutte le partite</h1><p>{len(righe)} partite in {n} campionati, in ordine di orario. '
+            f'Tocca una partita per vedere tutti i mercati.</p></header>{blocchi}'
+            f'<div class="note">{note}<p>* = orario da confermare. Stime statistiche, non certezze.</p></div></div>')
+
+
+def tendina(preds: list[dict]) -> str:
+    """Menu a tendina: prima 'tutte', poi un gruppo per paese con il numero di partite."""
+    totale = sum(len(p["matches"]) for p in preds if not p["stale"])
+    out, paese = [f'<option value="{TUTTE}">Tutte le partite ({totale})</option>'], None
+    scelta = next((p["league"] for p in preds if p["matches"]), TUTTE)
+    for p in preds:
+        if p["country"] != paese:
+            out.append(("</optgroup>" if paese else "") + f'<optgroup label="{escape(p["country"])}">')
+            paese = p["country"]
+        quante = f"({len(p['matches'])})" if p["matches"] else "- in attesa"
+        out.append(f'<option value="{p["league"]}"{" selected" if p["league"] == scelta else ""}>'
+                   f'{escape(LEAGUES[p["league"]]["name"])} {quante}</option>')
+    return "".join(out) + ("</optgroup>" if paese else "")
 
 
 def dati(preds: list[dict], generato: str) -> dict:
     """Gli stessi numeri in formato leggibile da altri programmi."""
     return {"generato": generato, "campionati": [{
-        "codice": p["league"], "nome": p["name"], "giornata": p["matchday"], "ultimo_risultato": p["last_result"],
+        "codice": p["league"], "paese": p["country"], "nome": p["name"], "giornata": p["matchday"], "ultimo_risultato": p["last_result"],
         "dati_fermi": p["stale"], "partite": [{
             "inizio": m["kickoff"].isoformat(), "orario_confermato": m["time_confirmed"],
             "casa": m["home_team"], "ospite": m["away_team"], "pronostico": m["pick"],
@@ -84,20 +143,26 @@ def dati(preds: list[dict], generato: str) -> dict:
 
 def costruisci(preds: list[dict], now: datetime, dest: Path) -> Path:
     dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "c").mkdir(parents=True, exist_ok=True)
     generato = now.isoformat(timespec="seconds")
-    nav = "".join(f'<a href="#{slug(p["name"])}">{escape(p["name"])}</a>' for p in preds)
-    secs = "".join(f'<section id="{slug(p["name"])}">{body(p) if p["matches"] else vuota(p)}</section>' for p in preds)
+    record = {k: sum(p.get("record", {}).get(k, 0) for p in preds) for k in ("n", "won")}
+    pagine = {p["league"]: body(p) if p["matches"] else vuota(p) for p in preds}
+    pagine[TUTTE] = tutte(preds, record)
+    for code, testo in pagine.items():
+        (dest / "c" / f"{code}.html").write_text(testo, encoding="utf-8")
     html = f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><title>Prossima giornata</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Pronostici della prossima giornata con le percentuali."><meta name="theme-color" content="#07402a">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icona-192.png"><link rel="apple-touch-icon" href="icona-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@400;600&display=swap">
-<style>{CSS}{EXTRA}</style></head><body data-v="{generato}"><nav aria-label="Campionati">{nav}</nav><main>{secs}</main>
+<style>{CSS}{EXTRA}</style></head><body data-v="{generato}">
+<nav><label for="campionato">Campionato <select id="campionato">{tendina(preds)}</select></label></nav>
+<main><p class="msg">Carico i pronostici...</p></main>
 <footer>Pagina calcolata il {now.day} {MONTHS[now.month - 1]} alle {now:%H:%M}.</footer>
 <script>{JS}</script></body></html>"""
     (dest / "index.html").write_text(html, encoding="utf-8")
+    (dest / "versione.json").write_text(json.dumps({"generato": generato}), encoding="utf-8")
     (dest / "dati.json").write_text(json.dumps(dati(preds, generato), ensure_ascii=False), encoding="utf-8")
     (dest / "manifest.webmanifest").write_text(json.dumps(MANIFEST, ensure_ascii=False, indent=1), encoding="utf-8")
     (dest / "sw.js").write_text(SW, encoding="utf-8")

@@ -19,11 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from calibro import database as db                       # noqa: E402
 from calibro import engine, report, service, updater     # noqa: E402
 from calibro import sources as src                       # noqa: E402
-from calibro.names import ALIASES, LEAGUES, resolve      # noqa: E402
+from calibro.names import ALIASES, BIG5, key, label, LEAGUES, learn, resolve      # noqa: E402
 
 HEAD = "Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,B365H,B365D,B365A,B365>2.5,B365<2.5\n"
 NOW = datetime(2026, 12, 29, 22, 0, tzinfo=src.ROME)
-TEAMS = {lg: sorted(ALIASES[lg])[:18] for lg in LEAGUES}
+TEAMS = {lg: sorted(ALIASES[lg])[:18] for lg in BIG5}
 
 
 def history(teams, season_start="2025-08-16", seed=1):
@@ -75,7 +75,7 @@ def calendar(lg, matchday=17, day="2027-01-03"):
 
 def web_ok(extra=()):
     rules = list(extra)
-    for lg in LEAGUES:
+    for lg in BIG5:
         rules += [(f"2526/{lg}.csv", Resp(season_text(lg, history(TEAMS[lg])))),
                   (f"2026-27/{LEAGUES[lg]['of']}.json", calendar(lg))]
     return Web(*rules)
@@ -88,6 +88,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def update(self, web, **kw):
+        kw.setdefault("leagues", BIG5)
         return updater.update_all(path=self.path, now=NOW, api_key=kw.pop("api_key", ""), session=web,
                                   sleep=lambda s: None, **kw)
 
@@ -275,9 +276,9 @@ class Lettura(unittest.TestCase):
 
 
 class Archivio(Base):
-    def test_giro_completo_tutti_i_campionati(self):
+    def test_giro_completo_i_cinque_maggiori(self):
         self.update(web_ok())
-        for lg in LEAGUES:
+        for lg in BIG5:
             p = service.predict_league(lg, self.path, NOW)
             self.assertEqual((len(p["matches"]), p["matchday"]), (9, 17), lg)
             for m in p["matches"]:
@@ -292,7 +293,7 @@ class Archivio(Base):
         vuoto = Resp(HEAD)
         for web in (Web(), Web(("", requests.ConnectionError())), Web(("", Resp(status=500))),
                     Web((".csv", vuoto), (".json", Resp('{"matches": []}'))), Web(("", Resp("<html>")))):
-            rep = self.update(web)
+            rep = self.update(web, leagues=list(LEAGUES))
             self.assertEqual(self.counts(), before)
             self.assertFalse(any(r["ok"] for r in rep if "calendario" in r["source"]))
 
@@ -330,13 +331,13 @@ class Archivio(Base):
         self.assertEqual(service.predict_league("I1", self.path, NOW, 12)["matches"][0]["matchday"], 12)
         self.assertEqual(service.matchdays(service.upcoming("I1", self.path, NOW)[0]), [12, 17])
 
-    def test_massimo_dieci_partite(self):
+    def test_turno_lungo_mostrato_per_intero(self):
         self.update(web_ok())
         t = TEAMS["I1"]
         with db.connect(self.path) as c:
             db.upsert_fixtures(c, [{"league": "I1", "season": "2627", "home_team": t[i + 1], "away_team": t[i], "matchday": 17,
                                     "kickoff": "2027-01-04T18:00:00+01:00", "time_confirmed": 1, "source": "x"} for i in range(0, 12, 2)])
-        self.assertEqual(len(service.predict_league("I1", self.path, NOW)["matches"]), 10)
+        self.assertEqual(len(service.predict_league("I1", self.path, NOW)["matches"]), 15)
 
     def test_fonte_di_riserva_non_copre_quella_principale(self):
         row = {"league": "I1", "season": "2627", "home_team": "Roma", "away_team": "Lazio", "date": "2026-12-01"}
@@ -348,7 +349,7 @@ class Archivio(Base):
 
     def test_riserva_con_i_tiri(self):
         ds = [(f"{LEAGUES[lg]['ds']}/season-2627.csv", Resp("Date,HomeTeam,AwayTeam,FTHG,FTAG,HST,AST\n"
-               f"2026-12-20,{TEAMS[lg][2]},{TEAMS[lg][0]},1,0,6,2\n")) for lg in LEAGUES]
+               f"2026-12-20,{TEAMS[lg][2]},{TEAMS[lg][0]},1,0,6,2\n")) for lg in BIG5]
         rep = self.update(web_ok(ds))                      # football-data.co.uk 2627 risponde 404
         self.assertTrue(next(r for r in rep if r["source"] == "football-datasets 2627")["ok"])
         r = db.get_results("I1", self.path)
@@ -365,7 +366,9 @@ class Archivio(Base):
         c.close()
         r = db.get_results("I1", self.path).iloc[0]
         self.assertEqual((r.home_goals, r.B365H, r.home_sot), (2, 2.1, None))
-        self.assertEqual(db.count_results("I1", "2627", self.path), 0)      # verra' riscaricata per avere i tiri
+        self.assertFalse(db.is_done("I1", "2627", self.path))      # verra' riscaricata per avere i tiri
+        with db.connect(self.path) as con:                          # l'originale resta
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM results_v1").fetchone()[0], 1)
         with db.connect(self.path) as con:
             db.upsert_results(con, [{"league": "I1", "season": "2627", "home_team": "Roma", "away_team": "Lazio", "home_sot": 7,
                                      "away_sot": 3, "date": "2026-12-01", "home_goals": 2, "away_goals": 0, "source": "football-datasets"}])
@@ -399,6 +402,128 @@ class Archivio(Base):
         self.assertEqual(org[0][1]["headers"]["X-Auth-Token"], "segreta")
         self.assertNotIn("segreta", json.dumps([c[0] for c in web.calls]))
         self.assertNotIn("segreta", db.last_log(self.path).to_json())
+
+
+EXTRA = "Country,League,Season,Date,Time,Home,Away,HG,AG,Res,PSCH,PSCD,PSCA\n"
+NEXT = "Country,League,Date,Time,Home,Away,PSH,PSD,PSA,B365H,B365D,B365A\n"
+
+
+class TuttiICampionati(Base):
+    """Campionati senza calendario completo, ad anno solare, con incontri ripetuti."""
+
+    def extra(self, country, season, start, seed=3):
+        teams = [f"{country} {i}" for i in range(12)]
+        rows = history(teams, start, seed)
+        return teams, "".join(f"{country},X,{season},{d:%d/%m/%Y},18:00,{h},{a},{x},{y},H,2,3,4\n" for d, h, a, x, y in rows)
+
+    def test_campionato_extra(self):
+        t, rows = self.extra("Japan", "2026", "2026-08-20")
+        nxt = NEXT + f"Japan,J1 League,02/01/2027,05:00,{t[0]},{t[1]},2,3,4,2.0,3.5,4.0\nJapan,J1 League,02/01/2027,06:00,{t[2]},{t[3]},,,,,,\n" \
+            f"Marte,Serie A,02/01/2027,06:00,A,B,,,,,,\n"
+        web = Web(("new/JPN.csv", Resp(EXTRA + rows)), ("new_league_fixtures", Resp(nxt)))
+        self.update(web, leagues=["JPN"])
+        p = service.predict_league("JPN", self.path, NOW)
+        self.assertEqual((len(p["matches"]), p["season"], p["matchday"]), (2, "A2026", None))
+        self.assertEqual(f"{p['matches'][0]['kickoff']:%H:%M}", "06:00")          # 05:00 inglesi
+        self.assertEqual((p["matches"][0]["Odds_1"], p["matches"][1]["Odds_1"]), (2.0, None))
+        self.assertIn("prossime partite", report.page(p))
+        self.assertIn("non è stato verificato", report.page(p))
+
+    def test_stagione_dal_file(self):
+        self.assertEqual([src.season_code(x) for x in ("2026/2027", "2026", "2099/2100", "boh", "")],
+                         ["2627", "A2026", "9900", None, None])
+
+    def test_incontri_ripetuti_nella_stessa_stagione(self):
+        t = [f"S{i}" for i in range(12)]
+        rows = history(t, "2026-03-01")
+        text = season_text("SC0", rows) + season_text("SC0", [(pd.Timestamp("2026-12-26"), t[0], t[1], 5, 0)])[len(HEAD):]
+        fx = Resp(HEAD + f"SC0,02/01/2027,15:00,{t[0]},{t[1]},,,,2,3,4,,\nSC0,26/12/2026,15:00,{t[2]},{t[3]},,,,2,3,4,,\n")
+        self.update(Web(("2627/SC0.csv", Resp(text)), ("co.uk/fixtures.csv", fx)), leagues=["SC0"])
+        r = db.get_results("SC0", self.path)
+        pair = r[(r.home_team == t[0]) & (r.away_team == t[1])]
+        self.assertEqual(sorted(pair.n), [1, 2])                 # nessuna partita persa
+        with db.connect(self.path) as c:
+            ns = {(x["home_team"], x["n"]) for x in c.execute("SELECT home_team, n FROM fixtures")}
+        self.assertEqual(ns, {(t[0], 3), (t[2], 2)})
+        p = service.predict_league("SC0", self.path, NOW)
+        self.assertEqual([m["home_team"] for m in p["matches"]], [t[0]])
+
+    def test_partita_gia_giocata_non_torna_in_programma(self):
+        t = [f"S{i}" for i in range(12)]
+        rows = history(t, "2026-03-01") + [(pd.Timestamp("2026-12-29"), t[4], t[5], 1, 0)]
+        fx = Resp(HEAD + f"SC0,30/12/2026,19:45,{t[4]},{t[5]},,,,2,3,4,,\n")
+        self.update(Web(("2627/SC0.csv", Resp(season_text("SC0", rows))), ("co.uk/fixtures.csv", fx)), leagues=["SC0"])
+        self.assertEqual(service.predict_league("SC0", self.path, NOW)["matches"], [])
+
+    def test_retrocesse_e_neopromosse(self):
+        a, b = [f"A{i}" for i in range(12)], [f"B{i}" for i in range(12)]
+        with db.connect(self.path) as c:
+            for lg, teams in (("I1", a), ("I2", b)):
+                db.upsert_results(c, src.parse_co_uk(season_text(lg, history(teams)), season="2526")[0])
+        now = set(b[:9]) | {a[11], "Salita"}
+        up, down = service.newcomers("I2", "2627", db.get_results("I2", self.path), now, self.path)
+        self.assertEqual((up, down), ({"Salita"}, {a[11]}))
+        h = db.get_results("I2", self.path)
+        m = engine.fit_league(h, sorted(now), "2026-12-29", promoted=up, relegated=down, season="2627")
+        att = lambda t: m.beta[2 + m.index[t]]
+        self.assertGreater(att(a[11]), att("Salita"))
+
+    def test_nomi_imparati_dai_risultati(self):
+        off = [(700000 + i // 3, f"T{i % 7}", f"T{(i + 1 + i // 7) % 7}", i % 4, (i * 3) % 5) for i in range(60)
+               if i % 7 != (i + 1 + i // 7) % 7]
+        other = [(d, f"{h} Football Club", f"{a} Football Club", x, y) for d, h, a, x, y in off]
+        got = learn(off, other)
+        self.assertEqual(got, {key(f"T{i} Football Club"): f"T{i}" for i in range(7)})
+        self.assertEqual(learn(off, other[:3]), {})                 # poche prove: nessuna ipotesi
+        self.assertEqual(resolve("N1", "T3 Football Club", None, got), "T3")
+        self.assertIsNone(resolve("N1", "Altra", None, got))
+
+    def test_calendario_con_nomi_diversi(self):
+        t = [f"Club {i}" for i in range(18)]
+        rows = history(t, "2026-05-02")
+        of = lambda n: f"FC {n} 1900"
+        ms = [{"round": "Matchday 1", "date": f"{d:%Y-%m-%d}", "team1": of(h), "team2": of(a), "score": {"ft": [x, y]}} for d, h, a, x, y in rows]
+        ms += [{"round": "Matchday 18", "date": "2027-01-03", "team1": of(t[i]), "team2": of(t[i + 1])} for i in range(0, 18, 2)]
+        web = Web(("2627/N1.csv", Resp(season_text("N1", rows))), ("2026-27/nl.1.json", Resp(json.dumps({"matches": ms}))))
+        self.update(web, leagues=["N1"])
+        p = service.predict_league("N1", self.path, NOW)
+        self.assertEqual((len(p["matches"]), p["matchday"], p["matches"][0]["home_team"][:4]), (9, 18, "Club"))
+
+    def test_file_non_cambiato_non_si_riscarica(self):
+        class Tagged(Resp):
+            headers = {"ETag": '"abc"'}
+        t, rows = self.extra("Japan", "2026", "2026-02-20")
+
+        class Once(Web):
+            def get(self, url, **kw):
+                self.calls.append((url, kw))
+                if "new/JPN.csv" not in url:
+                    return Resp(status=404)
+                return Resp(status=304) if kw["headers"].get("If-None-Match") == '"abc"' else Tagged(EXTRA + rows)
+        self.update(Once(), leagues=["JPN"])
+        before = self.counts()
+        rep = self.update(Once(), leagues=["JPN"])
+        self.assertTrue(rep[0]["ok"])
+        self.assertIn("non cambiato", rep[0]["message"])
+        self.assertEqual(self.counts(), before)
+
+    def test_sito_spento_non_si_insiste(self):
+        web = web_ok([("co.uk/", requests.ConnectionError())])
+        rep = self.update(web, leagues=list(LEAGUES))
+        files = {u for u, _ in web.calls if "co.uk/mmz" in u or "co.uk/new/" in u}
+        self.assertEqual(len(files), updater.MAX_DOWN)
+        self.assertTrue(any("saltato" in r["message"] for r in rep))
+
+    def test_nomi_dei_campionati_mai_ambigui(self):
+        self.assertEqual(len({label(c) for c in LEAGUES}), len(LEAGUES))
+        self.assertEqual((label("E0"), label("RUS")), ("Premier League", "Premier League (Russia)"))
+        for c, x in LEAGUES.items():
+            self.assertIn(x.get("up", "I1"), LEAGUES)
+
+    def test_campionato_senza_partite(self):
+        self.update(Web(), leagues=["FIN"])
+        p = service.predict_league("FIN", self.path, NOW)
+        self.assertEqual((p["matches"], p["notes"]), ([], ["Nessun dato scaricato per questo campionato."]))
 
 
 if __name__ == "__main__":

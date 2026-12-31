@@ -1,6 +1,6 @@
 """Lettura dei provider. Qui si scarica e si interpreta: nessuna scrittura.
 
-- football-data.co.uk  risultati + quote Bet365 (senza chiave)
+- football-data.co.uk  risultati, tiri, quote Bet365 e prossime partite (senza chiave)
 - football-data.org    calendario con orari ufficiali (FOOTBALL_API_KEY, facoltativa)
 - football-datasets    copia aperta dei risultati con i tiri, usata se il primo non risponde
 - openfootball         calendario/risultati di riserva (senza chiave)
@@ -50,7 +50,7 @@ def fetch(url: str, headers: dict | None = None, params: dict | None = None,
         except requests.RequestException as e:
             last = SourceError(f"connessione non riuscita ({type(e).__name__})")
         else:
-            if r.status_code == 200:
+            if r.status_code in (200, 304):      # 304 = file non cambiato dall'ultima volta
                 return r
             last = SourceError(_REASONS.get(r.status_code, f"errore HTTP {r.status_code}"), r.status_code)
             if r.status_code != 429 and r.status_code < 500:
@@ -65,6 +65,33 @@ def season_of(d: datetime) -> str:
     """'2627' per la stagione 2026/27 (il cambio e' a luglio)."""
     y = d.year if d.month >= 7 else d.year - 1
     return f"{y % 100:02d}{(y + 1) % 100:02d}"
+
+
+def season_code(text: str) -> str | None:
+    """'2026/2027' -> '2627'; '2026' (campionati da gennaio a dicembre) -> 'A2026'."""
+    t = str(text).strip()
+    if len(t) == 9 and t[4] == "/" and (t[:4] + t[5:]).isdigit():
+        return t[2:4] + t[7:]
+    return f"A{t}" if len(t) == 4 and t.isdigit() else None
+
+
+def number_meetings(rows: list[dict], when: str = "date") -> list[dict]:
+    """Numera gli incontri fra le stesse squadre sullo stesso campo (in Scozia sono due a stagione)."""
+    seen: dict[tuple, int] = {}
+    for r in sorted(rows, key=lambda r: r[when]):
+        k = (r["league"], r["season"], r["home_team"], r["away_team"])
+        seen[k] = r["n"] = seen.get(k, 0) + 1
+    return rows
+
+
+def _number_all(played: list[dict], upcoming: list[dict]) -> list[dict]:
+    """Numera insieme partite giocate e future di un calendario completo."""
+    both = [(r["date"], r) for r in played] + [(r["kickoff"][:10], r) for r in upcoming]
+    seen: dict[tuple, int] = {}
+    for _, r in sorted(both, key=lambda x: x[0]):
+        k = (r["home_team"], r["away_team"])
+        seen[k] = r["n"] = seen.get(k, 0) + 1
+    return played
 
 
 def previous_season(season: str, n: int = 1) -> str:
@@ -95,6 +122,15 @@ def _day(s: str) -> datetime | None:
     return None
 
 
+def _uk_time(day: datetime, text: str) -> tuple[datetime, bool]:
+    """Gli orari di football-data.co.uk sono in ora del Regno Unito."""
+    try:
+        t = datetime.strptime(text.strip(), "%H:%M")
+    except ValueError:
+        return day.replace(tzinfo=ROME), False
+    return day.replace(hour=t.hour, minute=t.minute, tzinfo=UK).astimezone(ROME), True
+
+
 def _goals(v) -> int | None:
     try:
         f = float(str(v).strip())
@@ -117,7 +153,8 @@ def decode(content: bytes) -> str:
 
 
 # ------------------------------------------------------- football-data.co.uk
-def parse_co_uk(text: str, only: set[str] | None = None) -> tuple[list[dict], list[dict], list[str]]:
+def parse_co_uk(text: str, only: set[str] | None = None,
+                season: str | None = None) -> tuple[list[dict], list[dict], list[str]]:
     """Interpreta un CSV di football-data.co.uk (stagione o fixtures.csv).
 
     Restituisce (partite giocate, partite da giocare, problemi). Le colonne sono
@@ -138,16 +175,10 @@ def parse_co_uk(text: str, only: set[str] | None = None) -> tuple[list[dict], li
         if day is None:
             issues.append(f"data non valida: {row['Date']!r} ({home}-{away})")
             continue
-        kickoff, has_time = day.replace(tzinfo=ROME), False
-        try:   # gli orari del file sono in ora del Regno Unito
-            t = datetime.strptime(row.get("Time", "").strip(), "%H:%M")
-            kickoff = day.replace(hour=t.hour, minute=t.minute, tzinfo=UK).astimezone(ROME)
-            has_time = True
-        except ValueError:
-            pass
+        kickoff, has_time = _uk_time(day, row.get("Time", ""))
         h, d, a = _odds(row, "B365H", "B365D", "B365A")
         o25, u25 = _odds(row, "B365>2.5", "B365<2.5")
-        base = {"league": div, "season": season_of(day),
+        base = {"league": div, "season": season or season_of(day),
                 "home_team": resolve(div, home) or home, "away_team": resolve(div, away) or away,
                 "B365H": h, "B365D": d, "B365A": a, "B365_O25": o25, "B365_U25": u25,
                 "source": "football-data.co.uk"}
@@ -157,15 +188,54 @@ def parse_co_uk(text: str, only: set[str] | None = None) -> tuple[list[dict], li
         else:
             upcoming.append({**base, "matchday": None, "kickoff": kickoff.isoformat(),
                              "time_confirmed": int(has_time)})
-    return played, upcoming, issues
+    return number_meetings(played), upcoming, issues
 
 
-def season_csv(league: str, season: str, **kw) -> str:
-    return decode(fetch(f"{CO_UK}/mmz4281/{season}/{league}.csv", **kw).content)
+def _by_country() -> dict[str, str]:
+    return {x["en"]: code for code, x in LEAGUES.items() if "en" in x}
 
 
-def fixtures_csv(**kw) -> str:
-    return decode(fetch(f"{CO_UK}/fixtures.csv", **kw).content)
+def parse_extra(text: str, since: datetime | None = None) -> tuple[list[dict], list[dict], list[str]]:
+    """Campionati "extra": file con tutte le stagioni, oppure prossime partite (senza gol)."""
+    reader = csv.DictReader(io.StringIO(text))
+    cols = {(c or "").strip() for c in reader.fieldnames or []}
+    if not {"Country", "Date", "Home", "Away"} <= cols:
+        raise SourceError("il file non ha le colonne attese (Country, Date, Home, Away)")
+    codes, played, upcoming, issues = _by_country(), [], [], []
+    for raw in reader:
+        row = {(k or "").strip(): (v or "") for k, v in raw.items() if not isinstance(v, list)}
+        league, home, away = codes.get(row["Country"].strip()), row["Home"].strip(), row["Away"].strip()
+        if not league or not home or not away:
+            continue
+        day = _day(row["Date"])
+        if day is None:
+            issues.append(f"data non valida: {row['Date']!r} ({home}-{away})")
+            continue
+        if since and day < since:
+            continue
+        hg, ag = _goals(row.get("HG")), _goals(row.get("AG"))
+        base = {"league": league, "season": season_code(row.get("Season", "")), "home_team": home, "away_team": away,
+                "source": "football-data.co.uk"}
+        if hg is not None and ag is not None:
+            if base["season"] is None:
+                issues.append(f"stagione non valida: {row.get('Season')!r} ({home}-{away})")
+                continue
+            played.append({**base, "date": day.strftime("%Y-%m-%d"), "home_goals": hg, "away_goals": ag})
+            continue
+        if "HG" in cols:          # file dei risultati: una riga senza gol non e' una partita futura
+            continue
+        h, d, a = _odds(row, "B365H", "B365D", "B365A")
+        kickoff, sure = _uk_time(day, row.get("Time", ""))
+        upcoming.append({**base, "matchday": None, "kickoff": kickoff.isoformat(), "time_confirmed": int(sure),
+                         "B365H": h, "B365D": d, "B365A": a})
+    return number_meetings(played), upcoming, issues
+
+
+def season_url(league: str, season: str) -> str:
+    return f"{CO_UK}/new/{league}.csv" if "en" in LEAGUES[league] else f"{CO_UK}/mmz4281/{season}/{league}.csv"
+
+
+FIXTURE_URLS = {"principali": f"{CO_UK}/fixtures.csv", "extra": f"{CO_UK}/new_league_fixtures.csv"}
 
 
 # --------------------------------------------------------- football-datasets
@@ -186,7 +256,7 @@ def parse_datasets(text: str, league: str, season: str) -> tuple[list[dict], lis
             played.append({"league": league, "season": season, "home_team": resolve(league, home) or home,
                            "away_team": resolve(league, away) or away, "date": day.strftime("%Y-%m-%d"),
                            "home_goals": hg, "away_goals": ag, "source": "football-datasets", **_sot(row)})
-    return played, [], issues
+    return number_meetings(played), [], issues
 
 
 def datasets_csv(league: str, season: str, **kw) -> str:
@@ -194,13 +264,27 @@ def datasets_csv(league: str, season: str, **kw) -> str:
 
 
 # -------------------------------------------------------------- openfootball
-def parse_openfootball(data: dict, league: str, season: str, known=None):
+def openfootball_results(data: dict) -> list[tuple]:
+    """(giorno, casa, ospite, gol, gol) con i nomi originali: serve a riconoscere le squadre."""
+    out = []
+    for m in data.get("matches", []) if isinstance(data, dict) else []:
+        score = m.get("score")
+        score = score.get("ft") if isinstance(score, dict) else score
+        try:
+            if isinstance(score, list) and len(score) == 2:
+                out.append((datetime.strptime(m["date"], "%Y-%m-%d").toordinal(), m["team1"], m["team2"], *score))
+        except (KeyError, ValueError):
+            continue
+    return out
+
+
+def parse_openfootball(data: dict, league: str, season: str, known=None, learned=None):
     if not isinstance(data, dict) or not isinstance(data.get("matches"), list):
         raise SourceError("risposta inattesa: manca l'elenco 'matches'")
     tz = ZoneInfo(LEAGUES[league]["tz"])
     played, upcoming, issues = [], [], []
     for m in data["matches"]:
-        h, a = (resolve(league, m.get(k, ""), known) for k in ("team1", "team2"))
+        h, a = (resolve(league, m.get(k, ""), known, learned) for k in ("team1", "team2"))
         if not h or not a:
             issues.append(f"squadra non riconosciuta: {m.get('team1')} - {m.get('team2')}")
             continue
@@ -221,7 +305,7 @@ def parse_openfootball(data: dict, league: str, season: str, known=None):
         upcoming.append({**base, "matchday": int(digits) if digits else None,
                          "kickoff": when.replace(tzinfo=tz).astimezone(ROME).isoformat() if m.get("time")
                          else when.replace(tzinfo=ROME).isoformat(), "time_confirmed": 0})
-    return played, upcoming, issues
+    return _number_all(played, upcoming), upcoming, issues
 
 
 def openfootball(league: str, season: str, **kw) -> dict:
@@ -233,14 +317,27 @@ def openfootball(league: str, season: str, **kw) -> dict:
 
 
 # --------------------------------------------------------- football-data.org
-def parse_fdorg(data: dict, league: str, season: str, known=None):
+def fdorg_results(data: dict) -> list[tuple]:
+    out = []
+    for m in data.get("matches", []) if isinstance(data, dict) else []:
+        ft = (m.get("score") or {}).get("fullTime") or {}
+        try:
+            if m.get("status") == "FINISHED" and ft.get("home") is not None and ft.get("away") is not None:
+                out.append((datetime.strptime(m["utcDate"][:10], "%Y-%m-%d").toordinal(), m["homeTeam"]["name"],
+                            m["awayTeam"]["name"], ft["home"], ft["away"]))
+        except (KeyError, ValueError, TypeError):
+            continue
+    return out
+
+
+def parse_fdorg(data: dict, league: str, season: str, known=None, learned=None):
     matches = data.get("matches") if isinstance(data, dict) else None
     if not isinstance(matches, list):
         raise SourceError("risposta inattesa: manca l'elenco 'matches'")
     played, upcoming, issues = [], [], []
     for m in matches:
         names = [((m.get(k) or {}).get("name") or "") for k in ("homeTeam", "awayTeam")]
-        h, a = (resolve(league, n, known) for n in names)
+        h, a = (resolve(league, n, known, learned) for n in names)
         if not h or not a:
             issues.append(f"squadra non riconosciuta: {names[0]} - {names[1]}")
             continue
@@ -259,12 +356,12 @@ def parse_fdorg(data: dict, league: str, season: str, known=None):
         elif status in ("SCHEDULED", "TIMED"):
             upcoming.append({**base, "matchday": m.get("matchday"), "kickoff": when.isoformat(),
                              "time_confirmed": int(status == "TIMED")})
-    return played, upcoming, issues
+    return _number_all(played, upcoming), upcoming, issues
 
 
 def fdorg(league: str, season: str, api_key: str, **kw) -> dict:
     r = fetch(f"{FD_ORG}/competitions/{LEAGUES[league]['fdorg']}/matches",
-              headers={"X-Auth-Token": api_key}, params={"season": f"20{season[:2]}"}, **kw)
+              headers={"X-Auth-Token": api_key}, params={"season": season[1:] if season[0] == "A" else f"20{season[:2]}"}, **kw)
     try:
         return r.json()
     except ValueError as e:

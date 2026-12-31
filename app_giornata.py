@@ -55,7 +55,7 @@ if eta is None or eta > OGNI:
     aggiorna(OGNI)
 
 c1, c2, c3 = st.columns([3, 2, 2], vertical_alignment="bottom")
-lega = c1.selectbox("Campionato", list(LEAGUES), format_func=lambda k: LEAGUES[k]["name"])
+lega = c1.selectbox("Campionato", list(LEAGUES), format_func=lambda k: f"{LEAGUES[k]['country']}: {LEAGUES[k]['name']}")
 if c3.button("Aggiorna dati", type="primary", width="stretch") and not aggiorna(PAUSA):
     st.toast("I dati sono stati aggiornati da meno di 5 minuti.")
 eta = eta_dati()
