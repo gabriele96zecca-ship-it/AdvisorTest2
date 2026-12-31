@@ -51,12 +51,23 @@ Ricevi un messaggio per campionato, una volta per giornata, fra le 8 e le 22 e n
 
 Compaiono da sole sotto 1, X, 2 e Over/Under 2.5 appena football-data.co.uk le pubblica, di solito il venerdì e il martedì pomeriggio. Non sono in tempo reale. Doppia chance, GG/NG e altre linee non ci sono nella fonte, quindi restano senza quota.
 
-### Quote SNAI, Sisal e GoldBet (facoltative, solo sul tuo telefono)
+### Schedina, combo e risultati esatti
+
+**Crea una schedina** sta nel menù in alto e in cima a ogni campionato. Scegli campionato, quota totale, puntata e quante partite: l'app cerca la combinazione più probabile che arriva a quella quota, con le quote scaricate dal telefono (serve la chiave). Non gioca nulla.
+
+- La probabilità viene dalle quote del bookmaker tolto il margine; il modello decide quali esiti possono entrare (solo quelli che per lui valgono almeno altrettanto). Con le percentuali del solo modello la schedina a quota 8 dichiarava il 15% e vinceva il 10%: per questo non si usano da sole.
+- Prova su 11.406 partite reali dal 2008 al 2019 con quote 1X2 e Over/Under 2.5: 3.388 schedine a quota 8, dichiarato 10,4%, vinto 10,6%, tornati 86 € ogni 100 €. Con almeno 5 partite ne tornavano 70.
+- In ogni scheda **Combo e risultati esatti** mostra probabilità e quota giusta (il punto di pareggio). Con le quote del bookmaker i numeri si ricalcolano e diventano più precisi.
+- Con **Eurobet** (il bookmaker di partenza) arrivano anche le quote di combo e risultati esatti, e la schedina può usare le combo: si sceglie in **Tipo di giocate**. Eurobet però nel servizio non ha la doppia chance semplice (1X, X2, 12).
+- SNAI, Sisal e GoldBet hanno la doppia chance ma non combo e risultati esatti: in quel caso la quota si scrive a mano nella schedina.
+- Il servizio non documenta come sono scritti gli esiti delle combo. L'app riconosce le forme più comuni e tiene una quota solo se torna con le altre dello stesso bookmaker. Se qualcosa non viene riconosciuto, nel pannello **Quote** compare **Combo non riconosciute** con un esempio.
+
+### Quote Eurobet, SNAI, Sisal e GoldBet (facoltative, solo sul tuo telefono)
 
 I bookmaker italiani non offrono un servizio pubblico per le quote. L'app usa odss-api.com, che raccoglie i bookmaker italiani, con una **chiave personale**:
 
 1. Crea la chiave gratuita su https://odss-api.com/en/signup.
-2. Copia la chiave e apri l'app Android Giornata 1.3: la finestra **Quote SNAI** compare da sola finché la chiave manca. Tocca **Incolla** e **Salva**; dopo non la chiede più. Nel browser invece tocca **Facoltativo: quote SNAI e Sisal** in fondo alla pagina.
+2. Copia la chiave e apri l'app Android Giornata 1.3: la finestra **Quote SNAI** compare da sola finché la chiave manca. Tocca **Incolla** e **Salva**; dopo non la chiede più. Nel browser invece tocca **Facoltativo: quote Eurobet e SNAI** in fondo alla pagina.
 
 - Il piano gratuito ha 500 richieste al mese. La prima lettura, e poi una ogni 3 ore, scarica tutto il listino del bookmaker fino all'ultima partita in pagina (di solito 1 o 2 richieste); gli aggiornamenti nel mezzo chiedono solo le tue partite e ne usano una. Con la pagina aperta l'app aggiorna ogni 15 minuti (3 minuti da 10.000 richieste al mese, 1 minuto da 100.000); le ultime 20 restano per il pulsante **Aggiorna ora**.
 - Il bookmaker si sceglie nel pannello **Quote**; quando ne scegli uno nuovo l'app scarica le sue quote, quindi consuma 1 o 2 richieste.

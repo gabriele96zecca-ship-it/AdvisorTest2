@@ -303,13 +303,21 @@ _MASKS = {
     **{f"U{x}.5": _I + _J <= x for x in (0, 1, 2, 3, 4)},
 }
 MARKETS = list(_MASKS)
+# Due condizioni nella stessa partita. Si contano sulla matrice dei risultati, non moltiplicando le due
+# percentuali: "1" e "Over 2.5" non sono indipendenti.
+COMBOS = [(s, g) for s in ("1", "2") for g in ("O1.5", "O2.5", "U3.5", "GG", "NG")] + [("X", "GG"), ("X", "U2.5")] \
+    + [(s, g) for s in ("1X", "X2", "12") for g in ("O1.5", "O2.5", "U3.5", "GG")] + [("GG", "O2.5")]
 
 
 def markets_from_matrix(m: np.ndarray) -> dict[str, float]:
     return {k: float(m[mask].sum()) for k, mask in _MASKS.items()}
 
 
-def top_scores(m: np.ndarray, n: int = 5) -> list[tuple[str, float]]:
+def combos_from_matrix(m: np.ndarray) -> dict[str, float]:
+    return {f"{a}+{b}": float(m[_MASKS[a] & _MASKS[b]].sum()) for a, b in COMBOS}
+
+
+def top_scores(m: np.ndarray, n: int = 6) -> list[tuple[str, float]]:
     order = np.argsort(m, axis=None)[::-1][:n]
     return [(f"{i}-{j}", float(m[i, j])) for i, j in (np.unravel_index(o, m.shape) for o in order)]
 
@@ -466,7 +474,7 @@ def predict_match(row: dict, model: LeagueModel) -> dict:
         "pick_dc": max(("1X", "X2", "12"), key=lambda k: probs[k]),
         "pick_goal": "GG" if probs["GG"] >= 0.5 else "NG",
         "pick_ou": "O2.5" if probs["O2.5"] >= 0.5 else "U2.5",
-        "scores": top_scores(matrix),
+        "scores": top_scores(matrix), "combos": combos_from_matrix(matrix), "rho": model.params.rho,
         "MC_1": mc["mc"]["1"], "MC_X": mc["mc"]["X"], "MC_2": mc["mc"]["2"],
         "mc_low": mc["low"], "mc_high": mc["high"], "stability": mc["stability"],
         "confidence": conf, "form_home": fh, "form_away": fa, "warnings": warnings,

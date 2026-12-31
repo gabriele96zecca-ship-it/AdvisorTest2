@@ -97,6 +97,10 @@ CSS = """
 .cb .q{display:block;font-size:14px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}.cb .q[hidden]{display:none}
 .cb em .q{border-top:1px solid color-mix(in srgb,currentColor 25%,transparent);margin-top:3px;padding-top:3px}
 .cb .pick .q{font:600 15px/1.2 Barlow,'Segoe UI',system-ui,sans-serif;text-align:right}.cb .pick .q::before{content:'quota '}
+.cb .x{border-top:1px solid var(--line);font-size:15px}.cb .x summary{padding:12px 0 4px;font-weight:600;cursor:pointer}
+.cb .x table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.cb .x th,.cb .x td{padding:6px 0;text-align:right;font-weight:400}
+.cb .x th:first-child{text-align:left}.cb .x th[scope=col]{color:var(--soft);font-size:14px;padding-top:12px}.cb .x tr[data-c]{border-top:1px solid var(--line)}
+.cb .x .q{display:inline;margin-left:8px}.cb .x p{margin-top:8px}
 .cb .note{max-width:1240px;margin:22px auto 0;color:#e4f2ea;font-size:15px;display:grid;gap:8px}
 @media(max-width:480px){.cb .g{grid-template-columns:84px 1fr}.cb .g div{gap:4px}.cb .g em{font-size:14px}
  .cb .pick .big{font-size:28px}}
@@ -115,13 +119,35 @@ def tags(m: dict) -> str:
     h, a = ("|".join(n.replace("|", " ") for n in names) for names in m.get("names") or ([m["home_team"]], [m["away_team"]]))
     start = m["kickoff"].isoformat()
     return (f'data-k="{start if m["time_confirmed"] else ""}" data-d="{start}" '
-            f'data-h="{escape(h)}" data-o="{escape(a)}"')
+            f'data-h="{escape(h)}" data-o="{escape(a)}" data-l="{m["lambda_home"]:.4f} {m["lambda_away"]:.4f} {m["rho"]}"')
 
 
 def odd(m: dict, k: str) -> str:
     """Quota Bet365 pubblica, solo dove esiste davvero: 1, X, 2 e Over/Under 2.5."""
     v = m.get(f"Odds_{k.replace('.', '')}")
     return f'<small class="q b" aria-label="quota Bet365">{v:.2f}</small>'.replace(".", ",") if v else ""
+
+
+def combo_label(c: str) -> str:
+    return " + ".join(LABELS[k] for k in c.split("+"))
+
+
+def fair(p: float) -> str:
+    """Quota giusta: quella che, a lungo andare, non fa vincere ne' perdere. Sotto questa si perde."""
+    return f"{1 / p:.2f}".replace(".", ",") if p > 0.0005 else "-"
+
+
+def extra(m: dict) -> str:
+    """Combo della squadra favorita e risultati esatti, chiusi finche' non si toccano."""
+    p, c = m["probs"], m["combos"]
+    s, d = ("1", "1X") if p["1"] >= p["2"] else ("2", "X2")
+    keys = [f"{s}+{g}" for g in ("O1.5", "O2.5", "GG", "NG")] + [f"{d}+{g}" for g in ("O1.5", "O2.5", "GG", "U3.5")] + ["GG+O2.5"]
+    line = lambda k, label, q: f'<tr data-c="{k}"><th scope="row">{label}</th><td>{pct(q)}</td><td>{fair(q)}</td></tr>'
+    head = lambda t: f'<tr><th scope="col">{t}</th><th scope="col">Probabilità</th><th scope="col">Quota giusta</th></tr>'
+    return (f'<details class="x"><summary>Combo e risultati esatti</summary><table>{head("Combo")}'
+            + "".join(line(k, combo_label(k), c[k]) for k in keys) + head("Risultato")
+            + "".join(line(f"cs:{r}", r, q) for r, q in m["scores"][:6])
+            + '</table><p class="t">La quota giusta è il punto di pareggio: se il bookmaker paga meno, a lungo andare si perde.</p></details>')
 
 
 def card(m: dict, anchor: str = "") -> str:
@@ -154,7 +180,7 @@ def card(m: dict, anchor: str = "") -> str:
             f'<span>{e(explain(m["pick"], m["home_team"], m["away_team"]))}</span>'
             f'<div class="big" data-m="{m["pick"]}">{pct(m["pick_prob"])}{odd(m, m["pick"])}</div></div>'
             f'<div><div class="bar">{bar}</div><div class="s">{signs}</div></div>'
-            f'<div class="g">{groups}</div><dl>{info}<dt class="qs" hidden>Quote personali</dt><dd class="qs" hidden></dd></dl></article>')
+            f'<div class="g">{groups}</div><dl>{info}<dt class="qs" hidden>Quote personali</dt><dd class="qs" hidden></dd></dl>{extra(m)}</article>')
 
 
 def body(pred: dict) -> str:

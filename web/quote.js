@@ -3,8 +3,29 @@
 // chiave sta cifrata nel telefono e questa pagina non la legge mai.
 'use strict';
 const Quote = (() => {
-  const BASE = 'https://odss-api.com/api/v1/odds', LIBRI = { snai: 'SNAI', sisal: 'Sisal', goldbet: 'GoldBet' }, GIORNI = 14, PAGINE = 6;
+  const BASE = 'https://odss-api.com/api/v1/odds', LIBRI = { eurobet: 'Eurobet', snai: 'SNAI', sisal: 'Sisal', goldbet: 'GoldBet' }, GIORNI = 14, PAGINE = 6;
   const ESITI = { '1x2': { HOME: '1', DRAW: 'X', AWAY: '2' }, dc: { '1X': '1X', 12: '12', X2: 'X2' }, btts: { YES: 'GG', NO: 'NG' } };
+
+  // Combo di Eurobet: due condizioni che devono avverarsi insieme (quelle con "_o_" nel nome sono "oppure" e restano fuori).
+  const COMBINATE = { '1x2_u_o': ['', 'UO'], '1x_u_o': ['1X', 'UO'], 'x2_u_o': ['X2', 'UO'], '12_u_o': ['12', 'UO'], '1x2_gg_ng': ['', 'GG'], '1x_gg_ng': ['1X', 'GG'],
+    'x2_gg_ng': ['X2', 'GG'], '12_gg_ng': ['12', 'GG'], gg_ng_u_o: ['G', 'UO'] };
+  const PEZZI = { OVER: 'O', OV: 'O', O: 'O', UNDER: 'U', UN: 'U', U: 'U', 'NO GOAL': 'NG', NOGOAL: 'NG', 'NO GOL': 'NG', NOGOL: 'NG', NG: 'NG', NO: 'NG', GOAL: 'GG', GOL: 'GG', GG: 'GG', YES: 'GG',
+    SI: 'GG', HOME: '1', CASA: '1', DRAW: 'X', PAREGGIO: 'X', AWAY: '2', OSPITE: '2', '1X': '1X', X2: 'X2', 12: '12', 1: '1', X: 'X', 2: '2' };
+  const PEZZO = new RegExp(Object.keys(PEZZI).sort((a, b) => b.length - a.length).join('|'), 'g');
+  // Il servizio non dice come sono scritti questi esiti: si accettano le forme piu' comuni ("1 + OVER",
+  // "HOME_OVER_2_5", "1OV", "X/GG"...) e, se resta anche un solo pezzo non capito, l'esito si scarta.
+  const combinata = (mercato, linea, esito) => {
+    const c = COMBINATE[mercato]; if (!c) return null;
+    let s = String(esito).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), l = linea === null || linea === undefined || linea === '' ? NaN : Number(linea);
+    s = s.replace(/(^|[^\d])(\d)\s*[.,_]\s*5(?!\d)/g, (_, a, n) => { const v = +n + 0.5; if (Number.isFinite(l) && l !== v) l = -1; else l = v; return a + ' '; });
+    s = s.replace(/[^A-Z0-9]+/g, ' ').replace(/\b(E|ED|AND)\b/g, ' ').trim();
+    const p = (s.match(PEZZO) || []).map(x => PEZZI[x]); if (s.replace(PEZZO, '').trim()) return null;
+    const uo = p.filter(x => x === 'O' || x === 'U'), g = p.filter(x => x === 'GG' || x === 'NG'), segno = p.filter(x => !['O', 'U', 'GG', 'NG'].includes(x));
+    const primo = c[0] === 'G' ? g : c[0] && !segno.length ? [c[0]] : segno, secondo = c[1] === 'UO' ? uo : g;
+    if (primo.length !== 1 || secondo.length !== 1 || p.length > 2 || (c[0] && c[0] !== 'G' && primo[0] !== c[0]) || (!c[0] && !['1', 'X', '2'].includes(primo[0]))) return null;
+    if (c[1] === 'UO' && ![1.5, 2.5, 3.5].includes(l)) return c[1] === 'UO' && l > 0 ? undefined : null;      // altra linea: capita, ma non serve
+    return primo[0] + '+' + secondo[0] + (c[1] === 'UO' ? l : '');
+  };
 
   // ---------------------------------------------------------------- nomi e abbinamento
   const VUOTE = new Set('fc afc cf sc ac as ss us ssc cd ud sd rcd rc bc sv fk sk bk if cp calcio club de do the and'.split(' '));
@@ -68,7 +89,7 @@ const Quote = (() => {
 
   // ---------------------------------------------------------------- lettura della risposta
   const valida = v => typeof v === 'number' && Number.isFinite(v) && v > 1;
-  const leggi = (righe, libro, eventi = new Map()) => {
+  const leggi = (righe, libro, eventi = new Map(), ignote = {}) => {
     for (const r of righe || []) {
       const b = (r.bookmakers || []).filter(x => x.key === libro), t = Date.parse(r.commence_time), due = String(r.event || '').split(' - ');
       const h = r.home_team || (due.length === 2 ? due[0] : ''), a = r.away_team || (due.length === 2 ? due[1] : '');
@@ -79,6 +100,11 @@ const Quote = (() => {
         const fermi = new Set(x.suspended || []);
         for (const [k, v] of Object.entries(x.outcomes || {})) {
           let m = ESITI[r.market]?.[k];
+          if (r.market === 'cs' && /^\d+-\d+$/.test(k)) m = 'cs:' + k;       // SNAI, Sisal e GoldBet oggi non li pubblicano, Eurobet si'
+          if (r.market?.startsWith('other:')) {
+            m = combinata(r.market.slice(6), r.line, k);
+            if (m === null && !ignote[r.market]) ignote[r.market] = `${r.market.slice(6)} ${r.line ?? ''}: ${Object.entries(x.outcomes).map(([a, z]) => `${a} ${z}`).join(', ')}`;
+          }
           if (r.market === 'ou' && [1.5, 2.5, 3.5].includes(Number(r.line)) && (k === 'OVER' || k === 'UNDER')) m = k[0] + Number(r.line);
           if (m && valida(v) && !fermi.has(k)) e.o[m] = v;
         }
@@ -86,6 +112,18 @@ const Quote = (() => {
       if (Object.keys(e.o).length) eventi.set(chiave, e);
     }
     return eventi;
+  };
+
+  // Una combo o un risultato esatto letto male darebbe una quota assurda: si tiene solo se torna con le altre
+  // quote dello stesso bookmaker (1X2, gol, GG/NG). Quota per probabilita' vale di solito fra 0,7 e 1.
+  const controllaCombo = eventi => {
+    const S = globalThis.Schedina, conta = { lette: 0, scartate: 0 };
+    for (const e of eventi) {
+      const k = Object.keys(e.o).filter(x => x.includes('+') || x.startsWith('cs:')); if (!k.length) continue;
+      const p = S ? S.senzaMargine(e.o) : {}, m = p[1] && p['O2.5'] ? S.matrice(1.45, 1.15, -0.08, p) : null;
+      for (const x of k) { const v = m ? S.prob(m, x) * e.o[x] : 0, minimo = x.startsWith('cs:') ? 0.3 : 0.5; if (v >= minimo && v <= 1.15) conta.lette++; else { delete e.o[x]; conta.scartate++; } }
+    }
+    return conta;
   };
 
   // ---------------------------------------------------------------- rete: app Android o browser
@@ -108,9 +146,9 @@ const Quote = (() => {
     return `Il servizio delle quote ha risposto con un errore (${stato}).`;
   };
   const scarica = async (chiave, libro, fine, ids = [], ora = Date.now()) => {
-    const eventi = new Map(), info = { limite: null, resto: null, parziale: false }; let dopo = '', conLinee = true;
+    const eventi = new Map(), ignote = {}, info = { limite: null, resto: null, parziale: false }; let dopo = '', conLinee = true;
     for (let n = 0; ;) {
-      const q = new URLSearchParams({ sport: 'calcio', bookmakers: libro, market: '1x2,dc,btts,ou', period: 'full_time', scope: 'match', content: 'match',
+      const q = new URLSearchParams({ sport: 'calcio', bookmakers: libro, market: '1x2,dc,btts,ou,cs' + (libro === 'eurobet' ? Object.keys(COMBINATE).map(x => ',other:' + x).join('') : ''), period: 'full_time', scope: 'match', content: 'match',
         commence_from: new Date(ora).toISOString(), commence_to: new Date(fine).toISOString(), limit: '5000', after: dopo });
       if (ids.length) q.set('event_id', ids.join(','));
       if (conLinee) q.set('line', 'none,1.5,2.5,3.5');
@@ -122,11 +160,11 @@ const Quote = (() => {
         if (n) { info.parziale = true; break; }
         throw new Error(errore(r.stato === 200 ? 502 : r.stato, r.corpo || ''));
       }
-      leggi(d.odds, libro, eventi); dopo = d.next_after || '';
+      leggi(d.odds, libro, eventi, ignote); dopo = d.next_after || '';
       if (!dopo) break;
       if (++n >= PAGINE) { info.parziale = true; break; }
     }
-    return { ...info, eventi: [...eventi.values()] };
+    const lista = [...eventi.values()].filter(e => Object.keys(e.o).length); return { ...info, combo: { ...controllaCombo(lista), ignote: Object.values(ignote) }, eventi: lista };
   };
 
   // ---------------------------------------------------------------- memoria e pagina
@@ -134,7 +172,8 @@ const Quote = (() => {
     set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* piena o vietata */ } } };
   let stato = (() => { try { return JSON.parse(M.get('quote')) || {}; } catch { return {}; } })(), corsa = null, messaggio = '', partite = [];
   if (!stato.libri) stato = { libri: {} };                                  // salvate da una versione precedente
-  let libro = M.get('libro') in LIBRI ? M.get('libro') : 'snai';
+  if (!M.get('eurobet')) { M.set('eurobet', '1'); M.set('libro', 'eurobet'); }      // dal 31/12/2026 si parte da Eurobet; dopo vale la scelta fatta
+  let libro = M.get('libro') in LIBRI ? M.get('libro') : 'eurobet';
   const haChiave = () => nativa() ? globalThis.Ponte.haChiave() : !!M.get('chiaveQuote');
   const dati = () => stato.libri[libro];
   // Il piano gratuito ha 500 richieste al mese: piu' il piano e' grande, piu' spesso si aggiorna.
@@ -165,7 +204,7 @@ const Quote = (() => {
     for (const el of box.querySelectorAll('[data-h]')) {
       el.querySelectorAll('.q:not(.b)').forEach(x => x.remove()); el.querySelectorAll('.b').forEach(x => { x.hidden = false; });
       const riga = el.querySelector('dd.qs'); if (riga) riga.hidden = riga.previousElementSibling.hidden = !d;
-      if (!d) continue;
+      if (!d) { globalThis.Schedina?.combo(el, null); continue; }
       const p = leggiPartita(el), e = iniziata(p) ? null : quota(p);
       if (e) {
         el.querySelectorAll('.b').forEach(x => { x.hidden = true; });       // mai due bookmaker mescolati
@@ -174,6 +213,7 @@ const Quote = (() => {
           const s = document.createElement('small'); s.className = 'q'; s.textContent = numero(v); s.setAttribute('aria-label', `quota ${LIBRI[libro]} ${numero(v)}`); x.append(s);
         }
       }
+      globalThis.Schedina?.combo(el, e);
       if (riga) {
         riga.previousElementSibling.textContent = LIBRI[libro];
         riga.textContent = e ? `aggiornate alle ${ora(d.quando)}` + (Math.abs(e.t - p.t) > 18e5 ? `, partita ${giorno(e.t)} alle ${ora(e.t)}` : '')
@@ -192,6 +232,8 @@ const Quote = (() => {
         : `${LIBRI[libro]} non ha quote in questo momento: scegline un altro qui sotto.`)
         + (d.parziale ? ' La risposta era incompleta: tocca Aggiorna ora.' : '')
         + (Number.isFinite(stato.resto) ? ` Ti restano ${stato.resto} richieste questo mese.` : ''));
+    const es = document.getElementById('esempi'), c = d?.combo; es.hidden = !chiave || !c || !(c.ignote.length || c.scartate > c.lette);
+    if (!es.hidden) es.querySelector('ul').replaceChildren(...[`Combo lette ${c.lette}, scartate ${c.scartate}`, ...c.ignote].map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
     const box = document.getElementById('mancanti'); if (!box) return;
     box.hidden = !chiave || !d || !d.eventi.length || !senza.length; if (box.hidden) return;
     box.querySelector('summary').textContent = `Partite senza quota ${LIBRI[libro]}: ${senza.length}`;
@@ -208,13 +250,13 @@ const Quote = (() => {
       await elenco();
       const prima = dati(), trovate = prima ? mie().map(quota) : [], senza = trovate.filter(e => !e).length;
       const ids = tutto || !prima || prima.parziale || Date.now() - prima.tutte > 3 * 36e5 || senza > prima.senza ? [] : [...new Set(trovate.map(e => e?.id).filter(Boolean))];
-      const r = await scarica(nativa() ? '' : M.get('chiaveQuote'), quale, fine(), ids), nuovo = { quando: Date.now(), tutte: Date.now(), eventi: r.eventi, parziale: r.parziale };
+      const r = await scarica(nativa() ? '' : M.get('chiaveQuote'), quale, fine(), ids), nuovo = { quando: Date.now(), tutte: Date.now(), eventi: r.eventi, parziale: r.parziale, combo: r.combo };
       if (ids.length) { nuovo.tutte = r.eventi.length ? prima.tutte : 0; nuovo.eventi = [...prima.eventi.filter(e => !ids.includes(e.id)), ...r.eventi]; }
       stato.limite = r.limite ?? stato.limite; stato.resto = r.resto ?? undefined; stato.libri[quale] = nuovo;
       nuovo.senza = mie().filter(p => !trova(p.h, p.a, p.t, p.k, nuovo.eventi)).length;
       messaggio = ''; M.set('quote', JSON.stringify(stato));
     } catch (e) { messaggio = e.message; stato.provato = Date.now(); }
-    finally { corsa = null; applica(); mostra(); if (quale !== libro) controlla(); }
+    finally { corsa = null; applica(); mostra(); globalThis.Schedina?.aggiornata(); if (quale !== libro) controlla(); }
   })();
   const controlla = () => {
     if (document.hidden || !haChiave() || corsa) return;
@@ -229,7 +271,9 @@ const Quote = (() => {
       document.getElementById('incolla').textContent = 'Tocca il pulsante e incollala: il telefono la conserva cifrata.';
       globalThis.__chiave = salvata => { if (salvata) { messaggio = ''; aggiorna(); } else mostra(); };
     }
-    document.getElementById('libro').addEventListener('change', e => { libro = e.target.value; M.set('libro', libro); messaggio = ''; stato.provato = 0; applica(); mostra(); controlla(); });
+    document.getElementById('libro').addEventListener('change', e => {
+      if (!document.getElementById('pannello').open) return;                  // l'app 1.3 al primo avvio sceglie SNAI da sola: non vale
+      libro = e.target.value; M.set('libro', libro); messaggio = ''; stato.provato = 0; applica(); mostra(); globalThis.Schedina?.aggiornata(); controlla(); });
     su('quote', () => { mostra(); d.showModal(); }); su('chiudi', () => d.close());
     document.getElementById('senzachiave').addEventListener('submit', e => {
       e.preventDefault(); if (nativa()) { globalThis.Ponte.inserisci(); return; }
@@ -238,7 +282,7 @@ const Quote = (() => {
       M.set('chiaveQuote', v); i.value = ''; messaggio = ''; aggiorna();
     });
     su('adesso', () => aggiorna(!!dati()?.senza));
-    su('togli', () => { if (nativa()) globalThis.Ponte.togli(); M.set('chiaveQuote', null); M.set('quote', null); stato = { libri: {} }; messaggio = ''; applica(); mostra(); });
+    su('togli', () => { if (nativa()) globalThis.Ponte.togli(); M.set('chiaveQuote', null); M.set('quote', null); stato = { libri: {} }; messaggio = ''; applica(); mostra(); globalThis.Schedina?.aggiornata(); });
     if (globalThis.Ponte || haChiave()) {                                    // per chi usa le quote il pulsante sta in alto
       const b = document.getElementById('quote'); b.textContent = 'Quote'; document.querySelector('nav div').append(b);
     }
@@ -247,7 +291,8 @@ const Quote = (() => {
     }
     document.addEventListener('visibilitychange', controlla); setInterval(controlla, 3e4); mostra(); controlla(); elenco().then(mostra);
   };
-  return { applica, avvia, trova, vicina, leggi, simili, scarica };
+  const per = p => dati() ? quota(p) : null;                                // per la schedina
+  return { per, haChiave, nome: () => LIBRI[libro], quando: () => dati()?.quando || 0, applica, avvia, trova, vicina, leggi, combinata, controllaCombo, simili, scarica };
 })();
 globalThis.Quote = Quote;      // la pagina la chiama ogni volta che cambia campionato
 if (typeof document !== 'undefined' && document.getElementById('pannello')) Quote.avvia();

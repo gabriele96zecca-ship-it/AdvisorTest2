@@ -98,6 +98,14 @@ class Base(unittest.TestCase):
 
 
 class Quote(unittest.TestCase):
+    def test_combo(self):
+        m = engine.score_matrix(1.6, 1.1, -0.08)
+        p, c = engine.markets_from_matrix(m), engine.combos_from_matrix(m)
+        self.assertAlmostEqual(c["1+GG"] + c["1+NG"], p["1"])
+        self.assertAlmostEqual(c["12+GG"] + c["X+GG"], p["GG"])
+        self.assertAlmostEqual(c["1+O2.5"], sum(m[i, j] for i in range(13) for j in range(13) if i > j and i + j > 2))
+        self.assertGreater(c["1+O2.5"], p["1"] * p["O2.5"])           # non sono indipendenti
+
     def test_no_vig_esempio_della_relazione(self):
         self.assertEqual([round(100 * p, 2) for p in engine.no_vig(2.0, 3.5, 4.0)], [48.28, 27.59, 24.14])
 

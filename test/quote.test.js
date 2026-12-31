@@ -35,4 +35,15 @@ assert.deepStrictEqual(e[0].o, { 1: 2.1, '1X': 1.3, 12: 1.32, X2: 1.7, GG: 1.8, 
 assert.strictEqual([...Q.leggi(righe, 'snai').values()][0].o[1], 7);
 assert.strictEqual(Q.leggi(righe, 'goldbet').size, 0);
 assert.strictEqual([...Q.leggi([{ ...riga('1x2', null, { HOME: 2 }), home_team: null, away_team: null, event: 'Roma - Lazio' }], 'sisal').values()][0].a, 'Lazio');
+// combo: tante scritture, un solo significato; quello che non si capisce si scarta
+const S = require('../web/schedina.js'), c = Q.combinata;
+for (const [m, l, k, r] of [['1x2_u_o', 2.5, '1 + OVER', '1+O2.5'], ['1x2_u_o', '2.5', 'HOME_UNDER', '1+U2.5'], ['1x2_u_o', null, 'X_OVER_1_5', 'X+O1.5'], ['1x2_u_o', 3.5, '2OV', '2+O3.5'], ['1x2_u_o', 1.5, '1 e Over 1,5', '1+O1.5'],
+  ['1x_u_o', 2.5, 'OVER', '1X+O2.5'], ['1x_u_o', 2.5, '1X + UNDER 2.5', '1X+U2.5'], ['x2_u_o', 3.5, 'X2/UN', 'X2+U3.5'], ['12_u_o', 1.5, '12OVER', '12+O1.5'], ['1x2_gg_ng', null, '1GG', '1+GG'], ['1x2_gg_ng', null, 'X + NO GOAL', 'X+NG'],
+  ['1x2_gg_ng', null, 'AWAY_YES', '2+GG'], ['1x_gg_ng', null, 'GOAL', '1X+GG'], ['12_gg_ng', null, '12_NO', '12+NG'], ['gg_ng_u_o', 2.5, 'GG_OVER', 'GG+O2.5'], ['gg_ng_u_o', 2.5, 'NOGOAL UNDER', 'NG+U2.5']]) assert.strictEqual(c(m, l, k), r, k);
+for (const [m, l, k] of [['1x2_u_o', 2.5, '1'], ['1x2_u_o', 2.5, '1X + OVER'], ['1x2_u_o', null, '1 + OVER'], ['1x_u_o', 2.5, 'X2 + OVER'], ['1x2_u_o', 2.5, '1 + OVER 1.5'], ['1x2_gg_ng', null, 'PIPPO'], ['1x2_gg_ng', null, '1 GG NG'], ['1_o_over', 2.5, 'YES'], ['gg_ng_u_o', 2.5, 'OVER']]) assert.strictEqual(c(m, l, k), null, k);
+assert.strictEqual(c('1x2_u_o', 4.5, '1 + OVER'), undefined);                                 // capita, ma e' una linea che non serve
+const base = { 1: 2.1, X: 3.3, 2: 3.5, 'O2.5': 1.9, 'U2.5': 1.85, GG: 1.75, NG: 1.95 }, prova = [{ o: { ...base, '1+O2.5': 3.6, '2+O2.5': 1.3, '1+GG': 30, 'cs:1-1': 6.5 } }, { o: { '1+GG': 3 } }];
+assert.deepStrictEqual(Q.controllaCombo(prova), { lette: 2, scartate: 3 }); assert.strictEqual(prova[0].o['1+O2.5'], 3.6); assert.strictEqual(prova[0].o['2+O2.5'], undefined);
+const ig = {}; const ce = Q.leggi([{ ...riga('other:1x2_u_o', 2.5, { '1 + OVER': 3.6, '1 + UNDER': 4 }) }, { ...riga('other:1x2_gg_ng', null, { E1: 3 }) }], 'sisal', new Map(), ig);
+assert.deepStrictEqual([...ce.values()][0].o, { '1+O2.5': 3.6, '1+U2.5': 4 }); assert.deepStrictEqual(ig, { 'other:1x2_gg_ng': '1x2_gg_ng : E1 3' });
 console.log('quote ok');

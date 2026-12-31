@@ -75,20 +75,28 @@ class Server(Base):
         self.gira(NOW)
         html = (self.dest / "index.html").read_text(encoding="utf-8")
         self.assertEqual(sum((self.dest / "c" / f"{lg}.html").read_text(encoding="utf-8").count("<article") for lg in LEAGUES), 45)
-        self.assertEqual(html.count("<option"), len(LEAGUES) + 1)
+        self.assertEqual(html.count("<option"), len(LEAGUES) + 2)          # piu' "Tutte le partite" e "Crea una schedina"
         self.assertEqual(html.count("<optgroup"), len({x["country"] for x in LEAGUES.values()}))
         self.assertIn('<option value="I1" selected>Serie A (9)</option>', html)
         self.assertIn('<option value="I2">Serie B - in attesa</option>', html)
         for lg in [*LEAGUES, "TUTTE"]:
             self.assertTrue((self.dest / "c" / f"{lg}.html").exists())
         tutte = (self.dest / "c" / "TUTTE.html").read_text(encoding="utf-8")
-        self.assertEqual(tutte.count("data-a="), 45)
+        self.assertEqual(tutte.count("data-a="), 45 + 1)
+        scheda = (self.dest / "c" / "SCHEDINA.html").read_text(encoding="utf-8")
+        self.assertEqual(scheda.count("<option"), 5 + 1 + 4 + 3)          # campionati, tutti, quante partite, tipo
+        self.assertIn('data-a="SCHEDINA"', (self.dest / "c" / "I1.html").read_text(encoding="utf-8"))
         self.assertIn("45 partite in 5 campionati", tutte)
         serie_a = (self.dest / "c" / "I1.html").read_text(encoding="utf-8")
         for i in range(9):          # ogni riga dell'elenco porta a una scheda esistente
             self.assertIn(f'id="I1-{i}"', serie_a)
         d = json.loads((self.dest / "dati.json").read_text(encoding="utf-8"))
         self.assertEqual({c["codice"]: len(c["partite"]) for c in d["campionati"] if c["partite"]}, dict.fromkeys(BIG5, 9))
+        for c in d["campionati"]:
+            for p in c["partite"]:
+                self.assertEqual(len(p["gol"]), 3)
+                self.assertIn(p["casa"], p["nomi_casa"])
+                self.assertIn(p["ospite"], p["nomi_ospite"])
         man = json.loads((self.dest / "manifest.webmanifest").read_text(encoding="utf-8"))
         for i in man["icons"]:
             self.assertTrue((self.dest / i["src"]).exists())
@@ -110,6 +118,11 @@ class Server(Base):
     def test_abbinamento_delle_quote(self):
         r = subprocess.run(["node", str(Path(__file__).with_name("quote.test.js"))], capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "quote ok"), r.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node non installato")
+    def test_schedina(self):
+        r = subprocess.run(["node", str(Path(__file__).with_name("schedina.test.js"))], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "schedina ok"), r.stderr)
 
     def test_tutte_le_fonti_giu_non_pubblica_nulla(self):
         for web in (Web(), Web(("", requests.ConnectionError())), Web(("", Resp(HEAD)))):
