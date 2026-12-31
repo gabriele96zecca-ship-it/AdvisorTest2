@@ -42,6 +42,13 @@ for (const [m, l, k, r] of [['1x2_u_o', 2.5, '1 + OVER', '1+O2.5'], ['1x2_u_o', 
   ['1x2_gg_ng', null, 'AWAY_YES', '2+GG'], ['1x_gg_ng', null, 'GOAL', '1X+GG'], ['12_gg_ng', null, '12_NO', '12+NG'], ['gg_ng_u_o', 2.5, 'GG_OVER', 'GG+O2.5'], ['gg_ng_u_o', 2.5, 'NOGOAL UNDER', 'NG+U2.5']]) assert.strictEqual(c(m, l, k), r, k);
 for (const [m, l, k] of [['1x2_u_o', 2.5, '1'], ['1x2_u_o', 2.5, '1X + OVER'], ['1x2_u_o', null, '1 + OVER'], ['1x_u_o', 2.5, 'X2 + OVER'], ['1x2_u_o', 2.5, '1 + OVER 1.5'], ['1x2_gg_ng', null, 'PIPPO'], ['1x2_gg_ng', null, '1 GG NG'], ['1_o_over', 2.5, 'YES'], ['gg_ng_u_o', 2.5, 'OVER']]) assert.strictEqual(c(m, l, k), null, k);
 assert.strictEqual(c('1x2_u_o', 4.5, '1 + OVER'), undefined);                                 // capita, ma e' una linea che non serve
+// righe vere di Eurobet, viste il 31/12/2026: le doppie chance si leggono, i doppioni si saltano senza avvisi
+const vere = [['12_gg_ng', null, { '12 + GOAL': 2, '12 + NOGOAL': 2.1, 'X + GOAL': 6, 'X + NOGOAL': 18.5 }], ['12_u_o', 1.5, { '12 + UNDER': 8.4, '12 + OVER': 1.17, 'X + UNDER': 18.5, 'X + OVER': 6 }],
+  ['1x_gg_ng', null, { '1X - GG': 1.73, '1X + NG': 2.15, '2 + GG': 12.5, '2 + NG': 16 }], ['1x_u_o', 1.5, { '1X + UNDER': 7.8, '1X + OVER': 1.09, '2 + UNDER': 26.5, '2 + OVER': 10 }],
+  ['x2_gg_ng', null, { 'X2 + GG': 4.6, 'X2 + NG': 11.5, '1 + GG': 2.2, '1 + NG': 2.3 }], ['x2_u_o', 1.5, { '1 + UNDER': 9.8, '1 + OVER': 1.25, 'X2 + UNDER': 14.5, 'X2 + OVER': 4.2 }]], nessuna = {};
+const lette = Q.leggi(vere.map(([m, l, o]) => riga('other:' + m, l, o)), 'sisal', new Map(), nessuna);
+assert.deepStrictEqual([...lette.values()][0].o, { '12+GG': 2, '12+NG': 2.1, '12+U1.5': 8.4, '12+O1.5': 1.17, '1X+GG': 1.73, '1X+NG': 2.15, '1X+U1.5': 7.8, '1X+O1.5': 1.09, 'X2+GG': 4.6, 'X2+NG': 11.5, 'X2+U1.5': 14.5, 'X2+O1.5': 4.2 });
+assert.deepStrictEqual(nessuna, {});
 const base = { 1: 2.1, X: 3.3, 2: 3.5, 'O2.5': 1.9, 'U2.5': 1.85, GG: 1.75, NG: 1.95 }, prova = [{ o: { ...base, '1+O2.5': 3.6, '2+O2.5': 1.3, '1+GG': 30, 'cs:1-1': 6.5 } }, { o: { '1+GG': 3 } }];
 assert.deepStrictEqual(Q.controllaCombo(prova), { lette: 2, scartate: 3 }); assert.strictEqual(prova[0].o['1+O2.5'], 3.6); assert.strictEqual(prova[0].o['2+O2.5'], undefined);
 const ig = {}; const ce = Q.leggi([{ ...riga('other:1x2_u_o', 2.5, { '1 + OVER': 3.6, '1 + UNDER': 4 }) }, { ...riga('other:1x2_gg_ng', null, { E1: 3 }) }], 'sisal', new Map(), ig);

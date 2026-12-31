@@ -168,7 +168,8 @@ def schedina(preds: list[dict]) -> str:
 <button class="si">Crea la schedina</button></article></form><div id="s-esito" aria-live="polite"></div></div>
 <div class="note stretta"><p><b>Come sceglie.</b> La probabilità viene dalle quote, tolto il margine del bookmaker. Entrano solo gli esiti che per il modello valgono almeno altrettanto.</p>
 <p><b>Quanto rende davvero.</b> Su {SCHEDINE["n"]} schedine di prova a quota 8, fatte con partite e quote vere del passato, ne dichiarava vincenti il {SCHEDINE["detta"]}% e ne ha vinte il {SCHEDINE["vinta"]}%.
-Su 100 € giocati ne sono tornati {SCHEDINE["resa"]}. Più partite metti, più si perde: con almeno 5 ne tornavano {SCHEDINE["resa5"]}. La prova riguarda le giocate semplici: per le combo non ci sono quote del passato.</p>
+Su 100 € giocati ne sono tornati {SCHEDINE["resa"]}. Più partite metti, più si perde: con almeno 5 ne tornavano {SCHEDINE["resa5"]}. La prova riguarda le giocate semplici.</p>
+<p><b>Le combo costano di più.</b> Su quelle di Eurobet il margine è circa il 16%, contro il 5% di una giocata semplice: con tre combo tornano in media 59 € su 100.</p>
 <p>Il gioco è vietato ai minori di 18 anni e può causare dipendenza. Gioca solo quello che puoi permetterti di perdere.</p></div></div>"""
 
 

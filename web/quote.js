@@ -12,6 +12,8 @@ const Quote = (() => {
   const PEZZI = { OVER: 'O', OV: 'O', O: 'O', UNDER: 'U', UN: 'U', U: 'U', 'NO GOAL': 'NG', NOGOAL: 'NG', 'NO GOL': 'NG', NOGOL: 'NG', NG: 'NG', NO: 'NG', GOAL: 'GG', GOL: 'GG', GG: 'GG', YES: 'GG',
     SI: 'GG', HOME: '1', CASA: '1', DRAW: 'X', PAREGGIO: 'X', AWAY: '2', OSPITE: '2', '1X': '1X', X2: 'X2', 12: '12', 1: '1', X: 'X', 2: '2' };
   const PEZZO = new RegExp(Object.keys(PEZZI).sort((a, b) => b.length - a.length).join('|'), 'g');
+  // Nel gruppo 1X Eurobet ripete anche le combo del 2, in X2 quelle dell'1, in 12 quelle dell'X: stanno gia' nel gruppo 1x2.
+  const RESTO = { '1X': '2', X2: '1', 12: 'X' };
   // Il servizio non dice come sono scritti questi esiti: si accettano le forme piu' comuni ("1 + OVER",
   // "HOME_OVER_2_5", "1OV", "X/GG"...) e, se resta anche un solo pezzo non capito, l'esito si scarta.
   const combinata = (mercato, linea, esito) => {
@@ -22,6 +24,7 @@ const Quote = (() => {
     const p = (s.match(PEZZO) || []).map(x => PEZZI[x]); if (s.replace(PEZZO, '').trim()) return null;
     const uo = p.filter(x => x === 'O' || x === 'U'), g = p.filter(x => x === 'GG' || x === 'NG'), segno = p.filter(x => !['O', 'U', 'GG', 'NG'].includes(x));
     const primo = c[0] === 'G' ? g : c[0] && !segno.length ? [c[0]] : segno, secondo = c[1] === 'UO' ? uo : g;
+    if (primo.length === 1 && secondo.length === 1 && p.length === 2 && RESTO[c[0]] === primo[0]) return undefined;
     if (primo.length !== 1 || secondo.length !== 1 || p.length > 2 || (c[0] && c[0] !== 'G' && primo[0] !== c[0]) || (!c[0] && !['1', 'X', '2'].includes(primo[0]))) return null;
     if (c[1] === 'UO' && ![1.5, 2.5, 3.5].includes(l)) return c[1] === 'UO' && l > 0 ? undefined : null;      // altra linea: capita, ma non serve
     return primo[0] + '+' + secondo[0] + (c[1] === 'UO' ? l : '');
