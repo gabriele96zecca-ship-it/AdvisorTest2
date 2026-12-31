@@ -152,6 +152,32 @@ ALIASES: dict[str, dict[str, list[str]]] = {
 }
 
 
+# Nomi italiani: servono solo ad abbinare le quote dei bookmaker italiani.
+ITALIAN = {
+    "Bayern Munich": ["Bayern Monaco"], "FC Koln": ["Colonia"], "Stuttgart": ["Stoccarda"], "Freiburg": ["Friburgo"],
+    "Mainz": ["Magonza"], "Hamburg": ["Amburgo"], "Werder Bremen": ["Werder Brema"], "RB Leipzig": ["Lipsia", "RB Lipsia"],
+    "Ein Frankfurt": ["Eintracht Francoforte"], "Augsburg": ["Augusta"], "Union Berlin": ["Union Berlino"],
+    "M'gladbach": ["Borussia M'gladbach", "Borussia Mgladbach"], "Hertha": ["Hertha Berlino"], "Nurnberg": ["Norimberga"],
+    "Hannover": ["Hannover 96"], "Dusseldorf": ["Fortuna Dusseldorf"], "Barcelona": ["Barcellona"], "Sevilla": ["Siviglia"],
+    "Ath Bilbao": ["Athletic Bilbao"], "Ath Madrid": ["Atletico Madrid"], "Mallorca": ["Maiorca"], "Celta": ["Celta Vigo"],
+    "Lyon": ["Lione", "Olympique Lione"], "Marseille": ["Marsiglia", "Olympique Marsiglia"], "Nice": ["Nizza"],
+    "Strasbourg": ["Strasburgo"], "Paris SG": ["PSG"], "Lille": ["Lilla"], "Toulouse": ["Tolosa"], "Wolves": ["Wolverhampton"],
+    "Sp Lisbon": ["Sporting Lisbona", "Sporting CP"], "Sp Braga": ["Sporting Braga"], "Guimaraes": ["Vitoria Guimaraes"],
+    "Club Brugge": ["Bruges", "Club Bruges"], "St. Gilloise": ["Union Saint-Gilloise", "Union St. Gilloise"],
+    "Olympiakos": ["Olympiacos", "Olympiakos Pireo"], "AEK": ["AEK Atene"], "PAOK": ["PAOK Salonicco"],
+    "PSV Eindhoven": ["PSV"], "Verona": ["Hellas Verona"], "Sheffield Weds": ["Sheffield Wednesday"], "QPR": ["Queens Park Rangers"],
+    "West Brom": ["West Bromwich"], "Peterboro": ["Peterborough"], "Bristol Rvs": ["Bristol Rovers"], "Preston": ["Preston North End"],
+    "Milton Keynes Dons": ["MK Dons"], "Buyuksehyr": ["Istanbul Basaksehir", "Basaksehir"],
+}
+
+
+def every_name(league: str, official: str, learned: dict[str, str] | None = None) -> list[str]:
+    """Tutti i modi conosciuti di scrivere una squadra, senza doppioni."""
+    found = [official, *ALIASES.get(league, {}).get(official, ()), *ITALIAN.get(official, ()),
+             *(raw for raw, team in (learned or {}).items() if team == official)]
+    return list({key(n): n for n in reversed(found)}.values())[::-1]
+
+
 def key(name: str) -> str:
     """Forma di confronto: minuscole, senza accenti e punteggiatura. I numeri restano."""
     s = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode()

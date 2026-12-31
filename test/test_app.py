@@ -310,6 +310,9 @@ class Archivio(Base):
         m = next(m for m in service.predict_league("I1", self.path, NOW)["matches"] if m["home_team"] == h)
         self.assertEqual((m["Odds_1"], f"{m['kickoff']:%d %H:%M}", m["time_confirmed"]), (2.0, "02 12:30", True))
         self.assertEqual(m["matchday"], 17)
+        html = report.card(m)                          # la quota pubblica compare da sola, senza chiavi
+        self.assertIn('<small class="q b" aria-label="quota Bet365">2,00</small>', html)
+        self.assertEqual(html.count('class="q b"'), 3 + (m["pick"] in ("1", "X", "2")))      # niente quote inventate per gli altri mercati
         self.update(web_ok([fx(",,")]))
         m = next(m for m in service.predict_league("I1", self.path, NOW)["matches"] if m["home_team"] == h)
         self.assertEqual(m["Odds_1"], 2.0)

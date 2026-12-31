@@ -1,6 +1,8 @@
 """Prove della versione sul server: registro, pagina, Telegram. Senza Internet."""
 import json
 import os
+import shutil
+import subprocess
 import sys
 import unittest
 from datetime import timedelta
@@ -91,6 +93,23 @@ class Server(Base):
         for i in man["icons"]:
             self.assertTrue((self.dest / i["src"]).exists())
         self.assertTrue((self.dest / "sw.js").exists())
+
+    def test_quote_personali_mai_nella_pagina_pubblica(self):
+        self.gira(NOW)
+        serie_a = (self.dest / "c" / "I1.html").read_text(encoding="utf-8")
+        self.assertIn('data-h="Atalanta|Atalanta BC"', serie_a)
+        for k in ("1", "X", "2", "1X", "GG", "O2.5", "U3.5"):
+            self.assertIn(f'data-m="{k}"' if len(k) > 1 else f"data-m='{k}'", serie_a)
+        self.assertNotIn('class="q"', serie_a)                       # le aggiunge solo il telefono
+        self.assertTrue((self.dest / "quote.js").exists())
+        for f in self.dest.rglob("*.*"):
+            if f.suffix in (".html", ".js", ".json"):
+                self.assertNotRegex(f.read_text(encoding="utf-8"), r"odss_live_\w")
+
+    @unittest.skipUnless(shutil.which("node"), "Node non installato")
+    def test_abbinamento_delle_quote(self):
+        r = subprocess.run(["node", str(Path(__file__).with_name("quote.test.js"))], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "quote ok"), r.stderr)
 
     def test_tutte_le_fonti_giu_non_pubblica_nulla(self):
         for web in (Web(), Web(("", requests.ConnectionError())), Web(("", Resp(HEAD)))):

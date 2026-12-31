@@ -10,7 +10,7 @@ from pathlib import Path
 from . import database as db
 from . import engine
 from .names import LEAGUES
-from .report import CSS, DARK, DAYS, LABELS, MONTHS, body, pct, thousands
+from .report import CSS, DARK, DAYS, LABELS, MONTHS, body, odd, pct, tags, thousands
 
 WEB = db.ROOT / "web"
 TUTTE = "TUTTE"
@@ -18,11 +18,24 @@ TUTTE = "TUTTE"
 EXTRA = """
 :root{color-scheme:light dark}body{margin:0;background:#0a5c36;overflow-x:clip;font:16px/1.45 Barlow,'Segoe UI',system-ui,sans-serif}
 nav{position:sticky;top:0;z-index:2;background:#07402a;padding:8px max(16px,3vw)}
-nav label{display:flex;align-items:center;gap:12px;max-width:1240px;margin:auto;color:#e4f2ea}
+nav div{display:flex;align-items:center;gap:10px;max-width:1240px;margin:auto;color:#e4f2ea}
 nav select{flex:1;min-width:0;max-width:460px;min-height:48px;font:600 17px Barlow,'Segoe UI',system-ui,sans-serif;color:#1c1600;
  background:#ffd21f url("data:image/svg+xml,%%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%%3E%%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%%231c1600' stroke-width='2'/%%3E%%3C/svg%%3E") no-repeat right 14px center;
  border:0;border-radius:4px;padding:0 38px 0 14px;appearance:none;-webkit-appearance:none;text-overflow:ellipsis}
 nav select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+nav button{flex:none;min-height:48px;padding:0 14px;border:2px solid #e4f2ea;border-radius:4px;background:none;color:#fff;font:600 16px Barlow,'Segoe UI',system-ui,sans-serif}
+nav button.on{background:#fff;color:#07402a;border-color:#fff}
+@media(max-width:560px){nav:has(button) label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%%)}}
+footer button{display:block;min-height:44px;margin-top:8px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-align:left}
+.cb .day strong{text-align:center}.cb .day .q{color:inherit}
+dialog{box-sizing:border-box;border:0;border-radius:8px;padding:22px;width:min(440px,calc(100vw - 32px));background:light-dark(#fff,#10201a);color:light-dark(#0d1f16,#eaf4ee)}
+dialog::backdrop{background:#000a}
+dialog h2{font:700 30px/1.05 'Barlow Condensed','Arial Narrow',sans-serif;margin:0 0 10px}dialog p{margin:0 0 12px}
+dialog a{color:light-dark(#0a5c36,#6fd6a2)}dialog label{display:block;font-weight:600;margin-bottom:6px}
+dialog input,dialog select{width:100%%;box-sizing:border-box;min-height:48px;font-size:16px;padding:0 12px;border:2px solid #93a89c;border-radius:4px;background:light-dark(#fff,#1b3027);color:inherit;margin-bottom:12px}
+dialog button{min-height:48px;padding:0 16px;border:0;border-radius:4px;font:600 16px Barlow,'Segoe UI',system-ui,sans-serif;background:light-dark(#eef4f0,#1b3027);color:inherit;margin:0 6px 8px 0}
+dialog button.si{background:#ffd21f;color:#1c1600}dialog small{display:block;font-size:14px;color:light-dark(#51645a,#a3b8ad)}
+#statoquote:empty{display:none}
 nav option,nav optgroup{background:#fff;color:#0d1f16}
 main{min-height:70vh}
 .cb article{scroll-margin-top:76px}.cb article.via{opacity:.6}
@@ -51,7 +64,7 @@ let now='',turn=0;
 const show=async goto=>{const c=pick(),mine=++turn;sel.value=c;save(c);
  if(c!==now){try{const r=await fetch('c/'+c+'.html',{cache:'no-cache'});if(!r.ok)throw 0;const t=await r.text();if(mine!==turn)return;box.innerHTML=t;now=c}
   catch{if(mine!==turn)return;now='';box.innerHTML='<p class="msg">Questo campionato non è ancora salvato sul telefono. Controlla la connessione e sceglilo di nuovo.</p>'}
-  started();empty()}
+  started();empty();globalThis.Quote?.applica(box)}
  const el=goto&&document.getElementById(goto);el?el.scrollIntoView():scrollTo(0,0)};
 sel.addEventListener('change',()=>{history.replaceState(null,'','#'+sel.value);show()});
 box.addEventListener('click',e=>{const a=e.target.closest('a[data-a]');if(!a)return;e.preventDefault();
@@ -66,8 +79,8 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch((
 }"""
 
 # Prima la rete, poi la copia salvata: senza connessione restano i campionati gia' aperti.
-SW = """const C='giornata-2';
-self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','versione.json','icona-192.png','c/TUTTE.html','c/I1.html'])).catch(()=>{}).then(()=>self.skipWaiting())));
+SW = """const C='giornata-3';
+self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','versione.json','quote.js','icona-192.png','c/TUTTE.html','c/I1.html'])).catch(()=>{}).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
  e.respondWith(fetch(e.request).then(r=>{if(r.ok){const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(e.request,k)))}return r})
@@ -96,12 +109,11 @@ def tutte(preds: list[dict], record: dict) -> str:
     giorni: dict = {}
     for k, _, i, p, m in righe:
         dove = p["name"] if f"({p['country']})" in p["name"] else f"{p['name']}, {p['country']}"
-        start = k.isoformat() if m["time_confirmed"] else ""
         giorni.setdefault(k.date(), []).append(
-            f'<a href="#{p["league"]}" data-a="{p["league"]}-{i}" data-k="{start}">'
+            f'<a href="#{p["league"]}" data-a="{p["league"]}-{i}" {tags(m)}>'
             f'<time>{f"{k:%H:%M}" if m["time_confirmed"] else "*"}</time>'
             f'<span><b>{escape(m["home_team"])} - {escape(m["away_team"])}</b><small>{escape(dove)}</small></span>'
-            f'<strong>{LABELS[m["pick"]]} {pct(m["pick_prob"])}</strong></a>')
+            f'<strong data-m="{m["pick"]}">{LABELS[m["pick"]]} {pct(m["pick_prob"])}{odd(m, m["pick"])}</strong></a>')
     blocchi = "".join(f'<section class="day"><h2>{DAYS[g.weekday()]} {g.day} {MONTHS[g.month - 1]}</h2>{"".join(r)}</section>'
                       for g, r in giorni.items())
     n = len({p["league"] for *_, p, _ in righe})
@@ -141,6 +153,19 @@ def dati(preds: list[dict], generato: str) -> dict:
             for m in p["matches"]]} for p in preds]}
 
 
+PANNELLO = """<dialog id="pannello" aria-labelledby="titoloquote"><h2 id="titoloquote">Quote</h2>
+<p id="statoquote" role="status"></p>
+<form id="senzachiave"><p>Le quote le scarica il tuo telefono da odss-api.com con una chiave tua. Restano qui: gli altri che aprono la pagina non le vedono.</p>
+<p>1. Crea la chiave gratuita su <a href="https://odss-api.com/en/signup" target="_blank" rel="noopener">odss-api.com</a> (500 aggiornamenti al mese).<br>2. <span id="incolla">Incollala qui sotto.</span></p>
+<div id="campochiave"><label for="chiave">Chiave personale</label><input id="chiave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="odss_live_..."></div>
+<button class="si">Salva</button></form>
+<div id="conchiave" hidden><label for="libro">Bookmaker</label><select id="libro"></select>
+<button class="si" id="adesso" type="button">Aggiorna ora</button><button id="togli" type="button">Togli la chiave</button>
+<p>Con la pagina aperta si aggiornano da sole ogni 15 minuti, più spesso con i piani a pagamento.</p></div>
+<button id="chiudi" type="button">Chiudi</button>
+<small>Prima di giocare controlla la quota sul sito del bookmaker. Il gioco è vietato ai minori di 18 anni e può causare dipendenza.</small></dialog>"""
+
+
 def costruisci(preds: list[dict], now: datetime, dest: Path) -> Path:
     dest = Path(dest)
     (dest / "c").mkdir(parents=True, exist_ok=True)
@@ -157,15 +182,15 @@ def costruisci(preds: list[dict], now: datetime, dest: Path) -> Path:
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icona-192.png"><link rel="apple-touch-icon" href="icona-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@400;600&display=swap">
 <style>{CSS}{EXTRA}</style></head><body data-v="{generato}">
-<nav><label for="campionato">Campionato <select id="campionato">{tendina(preds)}</select></label></nav>
+<nav><div><label for="campionato">Campionato</label><select id="campionato">{tendina(preds)}</select></div></nav>
 <main><p class="msg">Carico i pronostici...</p></main>
-<footer>Pagina calcolata il {now.day} {MONTHS[now.month - 1]} alle {now:%H:%M}.</footer>
-<script>{JS}</script></body></html>"""
+<footer>Pagina calcolata il {now.day} {MONTHS[now.month - 1]} alle {now:%H:%M}.<button id="quote" type="button">Facoltativo: quote Sisal e SNAI con una chiave personale</button></footer>{PANNELLO}
+<script src="quote.js"></script><script>{JS}</script></body></html>"""
     (dest / "index.html").write_text(html, encoding="utf-8")
     (dest / "versione.json").write_text(json.dumps({"generato": generato}), encoding="utf-8")
     (dest / "dati.json").write_text(json.dumps(dati(preds, generato), ensure_ascii=False), encoding="utf-8")
     (dest / "manifest.webmanifest").write_text(json.dumps(MANIFEST, ensure_ascii=False, indent=1), encoding="utf-8")
     (dest / "sw.js").write_text(SW, encoding="utf-8")
-    for f in WEB.glob("*.png"):
+    for f in (*WEB.glob("*.png"), WEB / "quote.js"):
         shutil.copy(f, dest / f.name)
     return dest

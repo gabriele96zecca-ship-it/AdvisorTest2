@@ -47,6 +47,25 @@ Per aggiornare il programma in futuro basta caricare il nuovo zip: lo storico de
 
 Ricevi un messaggio per campionato, una volta per giornata, fra le 8 e le 22 e nelle 30 ore prima della prima partita. Il pulsante "Pronostici" del bot apre la pagina dentro Telegram.
 
+### Quote Bet365 (automatiche, senza chiavi)
+
+Compaiono da sole sotto 1, X, 2 e Over/Under 2.5 appena football-data.co.uk le pubblica, di solito il venerdì e il martedì pomeriggio. Non sono in tempo reale. Doppia chance, GG/NG e altre linee non ci sono nella fonte, quindi restano senza quota.
+
+### Quote Sisal, SNAI e GoldBet (facoltative, solo sul tuo telefono)
+
+I bookmaker italiani non offrono un servizio pubblico per le quote. L'app usa odss-api.com, che raccoglie i bookmaker italiani, con una **chiave personale**:
+
+1. Crea la chiave gratuita su https://odss-api.com/en/signup.
+2. Installa l'app Android Giornata 1.2: al primo avvio chiede la chiave. Incollala e premi **Salva**; dopo non la chiede più. Nel browser invece tocca **Facoltativo: quote Sisal e SNAI** in fondo alla pagina.
+
+- Il piano gratuito ha 500 richieste al mese. Ogni aggiornamento ne usa di solito una e porta tutte le partite dei prossimi 7 giorni. Con la pagina aperta l'app aggiorna ogni 15 minuti (3 minuti da 10.000 richieste al mese, 1 minuto da 100.000); gli ultimi 20 restano per il pulsante **Aggiorna ora**.
+- Il bookmaker si sceglie nel pannello **Quote**; cambiarlo non consuma richieste, perché arrivano tutti insieme.
+- Nell'app Android 1.2 la chiave si incolla una volta in una finestra dell'app e viene cifrata con Android Keystore: nemmeno la pagina può leggerla.
+- Non scrivere mai la chiave nel codice o nell'APK: chi ha il file la può estrarre.
+- Chiave e quote restano nel telefono. **Non metterle nel repository**: la licenza gratuita permette l'uso personale, non di mostrare le quote ad altri.
+- Se il browser non riesce a leggere il servizio, serve l'app Android Giornata 1.2, che lo contatta direttamente (sorgente in `android/`).
+- Una quota compare solo se squadre e orario coincidono con certezza. Altrimenti la scheda scrive "non trovate per questa partita".
+
 ### Da sapere
 
 - `storico/pronostici.csv` conserva i pronostici scritti prima delle partite. Da lì esce il "Bilancio reale". Non cancellarlo.
@@ -116,7 +135,7 @@ Per rifare la verifica sui tuoi dati: `python strumenti/backtest.py`.
 
 ## Test
 
-`python -m unittest discover test`: 59 prove, senza Internet.
+`python -m unittest discover test`: 61 prove, senza Internet.
 
 ## File
 
@@ -130,6 +149,7 @@ Per rifare la verifica sui tuoi dati: `python strumenti/backtest.py`.
 - `calibro/report.py` pagina dei pronostici
 - `pubblica.py` calcolo eseguito da GitHub, con i passi descritti in `azione/action.yml`
 - `calibro/sito.py` pagina installabile
+- `web/quote.js` quote personali dei bookmaker
 - `calibro/telegram.py` avvisi
 - `calibro/archivio.py` registro dei pronostici e bilancio
 - `strumenti/backtest.py` verifica sullo storico

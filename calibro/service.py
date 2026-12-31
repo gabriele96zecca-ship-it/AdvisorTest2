@@ -7,7 +7,7 @@ import pandas as pd
 
 from . import database as db
 from . import engine
-from .names import LEAGUES, label
+from .names import LEAGUES, every_name, label
 from .sources import ROME
 
 MAX_MATCHES = 16  # il turno piu' lungo (MLS) ha 15 partite
@@ -150,10 +150,12 @@ def predict_league(league: str, path=None, now: datetime | None = None,
     if out["stale"]:
         out["notes"].insert(0, f"ATTENZIONE: i risultati sono fermi al {pd.Timestamp(out['last_result']):%d/%m/%Y}. "
                                "I pronostici ignorano le partite successive: non usarli finché non si aggiornano.")
+    learned = db.learned_names(league, path)
     for row in fixtures.to_dict("records"):
         row = {k: (None if not isinstance(v, str) and pd.isna(v) else v) for k, v in row.items()}
         p = engine.predict_match(row, model)
         out["matches"].append({**p, "league": league, "kickoff": row["kickoff"], "matchday": row["matchday"],
+                               "names": [every_name(league, row[k], learned) for k in ("home_team", "away_team")],
                                "time_confirmed": bool(row["time_confirmed"])})
     return out
 

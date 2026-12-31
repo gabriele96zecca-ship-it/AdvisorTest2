@@ -94,6 +94,9 @@ CSS = """
 .cb .g em.on{background:var(--ink);color:var(--card);font-weight:600}
 .cb dl{display:grid;grid-template-columns:112px 1fr;gap:4px 10px;font-size:14px;border-top:1px solid var(--line);margin:0;padding:12px 0 0}
 .cb dt{color:var(--soft);font-weight:400}.cb dd{margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+.cb .q{display:block;font-size:14px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}.cb .q[hidden]{display:none}
+.cb em .q{border-top:1px solid color-mix(in srgb,currentColor 25%,transparent);margin-top:3px;padding-top:3px}
+.cb .pick .q{font:600 15px/1.2 Barlow,'Segoe UI',system-ui,sans-serif;text-align:right}.cb .pick .q::before{content:'quota '}
 .cb .note{max-width:1240px;margin:22px auto 0;color:#e4f2ea;font-size:15px;display:grid;gap:8px}
 @media(max-width:480px){.cb .g{grid-template-columns:84px 1fr}.cb .g div{gap:4px}.cb .g em{font-size:14px}
  .cb .pick .big{font-size:28px}}
@@ -107,17 +110,31 @@ def title_of(pred: dict) -> str:
     return pred["name"] + (f", {pred['matchday']}ª giornata" if pred["matchday"] else ", prossime partite")
 
 
+def tags(m: dict) -> str:
+    """Attributi con cui il telefono riconosce la partita quando scarica le quote."""
+    h, a = ("|".join(n.replace("|", " ") for n in names) for names in m.get("names") or ([m["home_team"]], [m["away_team"]]))
+    start = m["kickoff"].isoformat()
+    return (f'data-k="{start if m["time_confirmed"] else ""}" data-d="{start}" '
+            f'data-h="{escape(h)}" data-o="{escape(a)}"')
+
+
+def odd(m: dict, k: str) -> str:
+    """Quota Bet365 pubblica, solo dove esiste davvero: 1, X, 2 e Over/Under 2.5."""
+    v = m.get(f"Odds_{k.replace('.', '')}")
+    return f'<small class="q b" aria-label="quota Bet365">{v:.2f}</small>'.replace(".", ",") if v else ""
+
+
 def card(m: dict, anchor: str = "") -> str:
     e, p = escape, m["probs"]
     h, a = e(m["home_team"]), e(m["away_team"])
     bar = "".join(f'<i style="width:{100 * p[k]:.1f}%;background:var(--b{c})"></i>'
                   for k, c in (("1", "1"), ("X", "x"), ("2", "2")))
-    signs = "".join(f"<div><b>{pct(p[k])}</b><br><span class='t'>{k}</span></div>" for k in "1X2")
+    signs = "".join(f"<div data-m='{k}'><b>{pct(p[k])}</b><br><span class='t'>{k}</span>{odd(m, k)}</div>" for k in "1X2")
     groups = ""
     for title, keys in GROUPS:
         best = max(keys, key=lambda k: p[k])
-        cells = "".join(f'<em class="{"on" if k == best else ""}">'
-                        f'{LABELS[k].split()[0] if " " in LABELS[k] else k} {pct(p[k])}</em>' for k in keys)
+        cells = "".join(f'<em data-m="{k}" class="{"on" if k == best else ""}">'
+                        f'{LABELS[k].split()[0] if " " in LABELS[k] else k} {pct(p[k])}{odd(m, k)}</em>' for k in keys)
         groups += f"<span>{title}</span><div>{cells}</div>"
     scores = ", ".join(f"{s} ({pct(q)})" for s, q in m["scores"][:3])
     rows = [("Risultati esatti", scores),
@@ -125,20 +142,19 @@ def card(m: dict, anchor: str = "") -> str:
             ("Ultime 5", f"{m['form_home']['last'] or 'n.d.'} / {m['form_away']['last'] or 'n.d.'}"),
             ("Solidità stima", f"{level(m['confidence'])} ({m['confidence']:.0f}/100)")]
     if m["odds_available"]:
-        rows.append(("Quote Bet365", " · ".join(f"{k} {m[f'Odds_{k}']:.2f}" for k in "1X2")))
+        rows.append(("Quote", "Bet365, raccolte prima del turno: possono essere cambiate"))
         rows.append(("Secondo Bet365", " · ".join(f"{k} {pct(m[f'Book_{k}'])}" for k in "1X2")))
     else:
-        rows.append(("Quote Bet365", "non ancora pubblicate"))
+        rows.append(("Quote", "non ancora pubblicate"))
     if m["warnings"]:
         rows.append(("Attenzione", e("; ".join(m["warnings"]))))
     info = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows)
-    start = m["kickoff"].isoformat() if m["time_confirmed"] else ""
-    return (f'<article id="{anchor}" data-k="{start}"><div><div class="t">{when(m)}</div><h2>{h} - {a}</h2></div>'
+    return (f'<article id="{anchor}" {tags(m)}><div><div class="t">{when(m)}</div><h2>{h} - {a}</h2></div>'
             f'<div class="pick"><div class="big">{LABELS[m["pick"]]}</div>'
             f'<span>{e(explain(m["pick"], m["home_team"], m["away_team"]))}</span>'
-            f'<div class="big">{pct(m["pick_prob"])}</div></div>'
+            f'<div class="big" data-m="{m["pick"]}">{pct(m["pick_prob"])}{odd(m, m["pick"])}</div></div>'
             f'<div><div class="bar">{bar}</div><div class="s">{signs}</div></div>'
-            f'<div class="g">{groups}</div><dl>{info}</dl></article>')
+            f'<div class="g">{groups}</div><dl>{info}<dt class="qs" hidden>Quote personali</dt><dd class="qs" hidden></dd></dl></article>')
 
 
 def body(pred: dict) -> str:

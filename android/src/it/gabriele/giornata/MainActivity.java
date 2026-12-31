@@ -1,15 +1,23 @@
 package it.gabriele.giornata;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.text.InputType;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -17,9 +25,25 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.util.concurrent.ConcurrentHashMap;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 /** Mostra a schermo intero la pagina che GitHub ricalcola ogni 6 ore. */
 public class MainActivity extends Activity {
@@ -28,11 +52,13 @@ public class MainActivity extends Activity {
     private TextView testo;
     private String pagina;
     private boolean errore;
+    private Cassaforte cassaforte;
 
     @Override
     protected void onCreate(Bundle stato) {
         super.onCreate(stato);
         pagina = getString(R.string.pagina);
+        cassaforte = new Cassaforte();
         FrameLayout base = new FrameLayout(this);
 
         web = new WebView(this);
@@ -43,6 +69,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         web.setWebViewClient(new Cliente());
+        web.addJavascriptInterface(new Ponte(), "Ponte");
         base.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         int spazio = Math.round(24 * getResources().getDisplayMetrics().density);
@@ -106,6 +133,221 @@ public class MainActivity extends Activity {
         errore = true;
         testo.setText(messaggio);
         avviso.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * Chiave personale delle quote, cifrata con una chiave AES custodita dal telefono
+     * (Android Keystore) che non si puo' estrarre ne' copiare su un altro dispositivo.
+     */
+    private class Cassaforte {
+        private static final String ALIAS = "quote";
+        private final SharedPreferences memoria = getSharedPreferences("quote", MODE_PRIVATE);
+
+        boolean piena() {
+            return memoria.contains("dati");
+        }
+
+        void svuota() {
+            memoria.edit().clear().apply();
+        }
+
+        boolean salva(String chiave) {
+            try {
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.ENCRYPT_MODE, segreto());
+                byte[] dati = c.doFinal(chiave.getBytes("UTF-8"));
+                return memoria.edit().putString("iv", Base64.encodeToString(c.getIV(), Base64.NO_WRAP))
+                        .putString("dati", Base64.encodeToString(dati, Base64.NO_WRAP)).commit();
+            } catch (GeneralSecurityException e) {
+                return false;
+            } catch (IOException e) {
+                return false;
+            }
+        }
+
+        /** Null se manca o se il telefono non riesce piu' a decifrarla: va inserita di nuovo. */
+        String leggi() {
+            String iv = memoria.getString("iv", null), dati = memoria.getString("dati", null);
+            if (iv == null || dati == null) {
+                return null;
+            }
+            try {
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, segreto(), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
+                return new String(c.doFinal(Base64.decode(dati, Base64.NO_WRAP)), "UTF-8");
+            } catch (GeneralSecurityException e) {
+                return null;
+            } catch (IOException e) {
+                return null;
+            }
+        }
+
+        private SecretKey segreto() throws GeneralSecurityException, IOException {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            if (!ks.containsAlias(ALIAS)) {
+                KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                g.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+                g.generateKey();
+            }
+            return (SecretKey) ks.getKey(ALIAS, null);
+        }
+    }
+
+    private static final String FORMA_CHIAVE = "[A-Za-z0-9._-]{10,200}";
+
+    private void chiediChiave() {
+        final EditText campo = new EditText(this);
+        campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        campo.setHint("odss_live_...");
+        int m = Math.round(20 * getResources().getDisplayMetrics().density);
+        FrameLayout cornice = new FrameLayout(this);
+        cornice.setPadding(m, m / 2, m, 0);
+        cornice.addView(campo);
+        new AlertDialog.Builder(this).setTitle(R.string.chiave_titolo).setMessage(R.string.chiave_testo).setView(cornice)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.salva, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int quale) {
+                        String v = campo.getText().toString().trim();
+                        campo.setText("");
+                        if (!v.matches(FORMA_CHIAVE)) {
+                            Toast.makeText(MainActivity.this, R.string.chiave_errata, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        boolean fatto = cassaforte.salva(v);
+                        if (!fatto) {
+                            Toast.makeText(MainActivity.this, R.string.chiave_no, Toast.LENGTH_LONG).show();
+                        }
+                        web.evaluateJavascript("__chiave(" + fatto + ")", null);
+                    }
+                }).show();
+    }
+
+    /**
+     * Scarica le quote per conto della pagina, che da sola potrebbe essere bloccata dal
+     * servizio. Parla SOLO con odss-api.com: la chiave personale non puo' andare altrove.
+     */
+    private class Ponte {
+        private static final String SERVIZIO = "https://odss-api.com/api/v1/odds?";
+        private static final int MASSIMO = 16 * 1024 * 1024;
+        private final ConcurrentHashMap<String, String> corpi = new ConcurrentHashMap<String, String>();
+
+        /** La pagina sa solo se la chiave c'e': il valore resta nell'app. */
+        @JavascriptInterface
+        public boolean haChiave() {
+            return cassaforte.piena();
+        }
+
+        @JavascriptInterface
+        public void inserisci() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        chiediChiave();
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void togli() {
+            cassaforte.svuota();
+        }
+
+        /** Chiave salvata dalla versione 1.1 nella pagina: si sposta qui e non si sovrascrive mai. */
+        @JavascriptInterface
+        public void importa(String chiave) {
+            if (chiave.matches(FORMA_CHIAVE) && !cassaforte.piena()) {
+                cassaforte.salva(chiave);
+            }
+        }
+
+        @JavascriptInterface
+        public void quote(String query, String id) {
+            String chiave = cassaforte.leggi();
+            if (chiave == null) {
+                cassaforte.svuota();
+            }
+            chiedi(query, chiave == null ? "mancante" : chiave, id);
+        }
+
+        /** Usato dalle pagine della versione 1.1. */
+        @JavascriptInterface
+        public void chiedi(final String query, final String chiave, final String id) {
+            if (!id.matches("q[0-9]{1,9}") || !query.matches("[A-Za-z0-9%&=._+*-]*") || !chiave.matches("[A-Za-z0-9._-]{1,200}")) {
+                return;
+            }
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    int stato = 0;
+                    String corpo = "", limite = "", resto = "";
+                    HttpURLConnection c = null;
+                    try {
+                        c = (HttpURLConnection) new URL(SERVIZIO + query).openConnection();
+                        c.setInstanceFollowRedirects(false);
+                        c.setConnectTimeout(15000);
+                        c.setReadTimeout(30000);
+                        c.setRequestProperty("x-api-key", chiave);
+                        c.setRequestProperty("Accept", "application/json");
+                        stato = c.getResponseCode();
+                        limite = numero(c.getHeaderField("X-Quota-Limit"));
+                        resto = numero(c.getHeaderField("X-Quota-Remaining"));
+                        corpo = leggi(stato < 400 ? c.getInputStream() : c.getErrorStream());
+                    } catch (IOException e) {
+                        stato = 0;
+                    } finally {
+                        if (c != null) {
+                            c.disconnect();
+                        }
+                    }
+                    corpi.put(id, corpo);
+                    final String avviso = "__ponte('" + id + "'," + stato + ",'" + limite + "','" + resto + "')";
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isDestroyed()) {
+                                web.evaluateJavascript(avviso, null);
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        /** Consegna la risposta una volta sola. */
+        @JavascriptInterface
+        public String corpo(String id) {
+            String c = corpi.remove(id);
+            return c == null ? "" : c;
+        }
+
+        private String numero(String s) {
+            return s != null && s.matches("[0-9]{1,12}") ? s : "";
+        }
+
+        private String leggi(InputStream in) throws IOException {
+            if (in == null) {
+                return "";
+            }
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] b = new byte[16384];
+                for (int n = in.read(b); n >= 0; n = in.read(b)) {
+                    out.write(b, 0, n);
+                    if (out.size() > MASSIMO) {
+                        throw new IOException("risposta troppo grande");
+                    }
+                }
+                return out.toString("UTF-8");
+            } finally {
+                in.close();
+            }
+        }
     }
 
     private class Cliente extends WebViewClient {
