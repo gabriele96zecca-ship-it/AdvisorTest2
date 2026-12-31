@@ -4,9 +4,14 @@
     <string name="pagina">https://gabriele96zecca-ship-it.github.io/AdvisorTest2/</string>
     <string name="riprova">Riprova</string>
     <string name="salva">Salva</string>
-    <string name="chiave_titolo">Chiave delle quote</string>
-    <string name="chiave_testo">Incolla la chiave di odss-api.com. Viene cifrata e resta solo in questo telefono.</string>
-    <string name="chiave_errata">Questa non sembra una chiave: copiala per intero, senza spazi.</string>
+    <string name="incolla">Incolla</string>
+    <string name="non_ora">Non ora</string>
+    <string name="chiave_titolo">Quote SNAI</string>
+    <string name="chiave_testo">Copia la tua chiave di odss-api.com, poi tocca Incolla e Salva. Viene cifrata e resta solo in questo telefono.</string>
+    <string name="chiave_crea">Non ce l\'hai? Creala gratis</string>
+    <string name="chiave_rifiutata">Il servizio non ha accettato la chiave. Copiala di nuovo per intero, poi tocca Incolla e Salva.</string>
+    <string name="appunti_vuoti">Non hai ancora copiato nulla.</string>
+    <string name="chiave_errata">Questa non sembra una chiave: copiala per intero.</string>
     <string name="chiave_no">Questo telefono non riesce a cifrare la chiave: non è stata salvata.</string>
     <string name="senza_rete">Non riesco a scaricare i pronostici.\n\nControlla la connessione e riprova.</string>
     <string name="non_online">La pagina dei pronostici non è online.\n\nSe la repository GitHub è diventata privata, la pagina è stata spenta: rimettila pubblica e riprova.</string>

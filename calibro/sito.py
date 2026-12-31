@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import zlib
 import shutil
 from datetime import datetime
 from html import escape
@@ -26,6 +27,8 @@ nav select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 nav button{flex:none;min-height:48px;padding:0 14px;border:2px solid #e4f2ea;border-radius:4px;background:none;color:#fff;font:600 16px Barlow,'Segoe UI',system-ui,sans-serif}
 nav button.on{background:#fff;color:#07402a;border-color:#fff}
 @media(max-width:560px){nav:has(button) label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%%)}}
+details summary{padding:12px 0;font-weight:600;cursor:pointer}
+#mancanti ul{margin:0;padding-left:18px;max-height:40vh;overflow:auto}#mancanti li{margin:6px 0}
 footer button{display:block;min-height:44px;margin-top:8px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-align:left}
 .cb .day strong{text-align:center}.cb .day .q{color:inherit}
 dialog{box-sizing:border-box;border:0;border-radius:8px;padding:22px;width:min(440px,calc(100vw - 32px));background:light-dark(#fff,#10201a);color:light-dark(#0d1f16,#eaf4ee)}
@@ -79,11 +82,11 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch((
 }"""
 
 # Prima la rete, poi la copia salvata: senza connessione restano i campionati gia' aperti.
-SW = """const C='giornata-3';
+SW = """const C='giornata-4';
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','versione.json','quote.js','icona-192.png','c/TUTTE.html','c/I1.html'])).catch(()=>{}).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
- e.respondWith(fetch(e.request).then(r=>{if(r.ok){const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(e.request,k)))}return r})
+ e.respondWith(fetch(e.request,{cache:'no-cache'}).then(r=>{if(r.ok){const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(e.request,k)))}return r})
  .catch(()=>caches.match(e.request,{ignoreSearch:true}).then(r=>r||Response.error())))});
 """
 
@@ -153,15 +156,19 @@ def dati(preds: list[dict], generato: str) -> dict:
             for m in p["matches"]]} for p in preds]}
 
 
+# Cambia insieme al file: il telefono non puo' tenersi un quote.js vecchio con una pagina nuova.
+VERSIONE = f"{zlib.crc32((WEB / 'quote.js').read_bytes()):08x}"
+
 PANNELLO = """<dialog id="pannello" aria-labelledby="titoloquote"><h2 id="titoloquote">Quote</h2>
 <p id="statoquote" role="status"></p>
 <form id="senzachiave"><p>Le quote le scarica il tuo telefono da odss-api.com con una chiave tua. Restano qui: gli altri che aprono la pagina non le vedono.</p>
-<p>1. Crea la chiave gratuita su <a href="https://odss-api.com/en/signup" target="_blank" rel="noopener">odss-api.com</a> (500 aggiornamenti al mese).<br>2. <span id="incolla">Incollala qui sotto.</span></p>
+<p>1. Crea la chiave gratuita su <a href="https://odss-api.com/en/signup" target="_blank" rel="noopener">odss-api.com</a> (500 richieste al mese).<br>2. <span id="incolla">Incollala qui sotto.</span></p>
 <div id="campochiave"><label for="chiave">Chiave personale</label><input id="chiave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="odss_live_..."></div>
 <button class="si">Salva</button></form>
 <div id="conchiave" hidden><label for="libro">Bookmaker</label><select id="libro"></select>
 <button class="si" id="adesso" type="button">Aggiorna ora</button><button id="togli" type="button">Togli la chiave</button>
-<p>Con la pagina aperta si aggiornano da sole ogni 15 minuti, più spesso con i piani a pagamento.</p></div>
+<p>Con la pagina aperta si aggiornano da sole ogni 15 minuti, più spesso con i piani a pagamento.</p>
+<details id="mancanti" hidden><summary></summary><ul></ul></details></div>
 <button id="chiudi" type="button">Chiudi</button>
 <small>Prima di giocare controlla la quota sul sito del bookmaker. Il gioco è vietato ai minori di 18 anni e può causare dipendenza.</small></dialog>"""
 
@@ -184,8 +191,8 @@ def costruisci(preds: list[dict], now: datetime, dest: Path) -> Path:
 <style>{CSS}{EXTRA}</style></head><body data-v="{generato}">
 <nav><div><label for="campionato">Campionato</label><select id="campionato">{tendina(preds)}</select></div></nav>
 <main><p class="msg">Carico i pronostici...</p></main>
-<footer>Pagina calcolata il {now.day} {MONTHS[now.month - 1]} alle {now:%H:%M}.<button id="quote" type="button">Facoltativo: quote Sisal e SNAI con una chiave personale</button></footer>{PANNELLO}
-<script src="quote.js"></script><script>{JS}</script></body></html>"""
+<footer>Pagina calcolata il {now.day} {MONTHS[now.month - 1]} alle {now:%H:%M}.<button id="quote" type="button">Facoltativo: quote SNAI e Sisal con una chiave personale</button></footer>{PANNELLO}
+<script src="quote.js?v={VERSIONE}"></script><script>{JS}</script></body></html>"""
     (dest / "index.html").write_text(html, encoding="utf-8")
     (dest / "versione.json").write_text(json.dumps({"generato": generato}), encoding="utf-8")
     (dest / "dati.json").write_text(json.dumps(dati(preds, generato), ensure_ascii=False), encoding="utf-8")

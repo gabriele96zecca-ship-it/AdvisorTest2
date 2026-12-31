@@ -142,10 +142,10 @@ def card(m: dict, anchor: str = "") -> str:
             ("Ultime 5", f"{m['form_home']['last'] or 'n.d.'} / {m['form_away']['last'] or 'n.d.'}"),
             ("Solidità stima", f"{level(m['confidence'])} ({m['confidence']:.0f}/100)")]
     if m["odds_available"]:
-        rows.append(("Quote", "Bet365, raccolte prima del turno: possono essere cambiate"))
+        rows.append(("Quote Bet365", "raccolte prima del turno: possono essere cambiate"))
         rows.append(("Secondo Bet365", " · ".join(f"{k} {pct(m[f'Book_{k}'])}" for k in "1X2")))
     else:
-        rows.append(("Quote", "non ancora pubblicate"))
+        rows.append(("Quote Bet365", "non ancora pubblicate"))
     if m["warnings"]:
         rows.append(("Attenzione", e("; ".join(m["warnings"]))))
     info = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows)

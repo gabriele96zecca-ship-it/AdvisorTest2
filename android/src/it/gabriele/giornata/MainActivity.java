@@ -3,6 +3,8 @@ package it.gabriele.giornata;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -10,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.text.InputType;
@@ -18,6 +21,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,7 +33,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -53,6 +56,10 @@ public class MainActivity extends Activity {
     private String pagina;
     private boolean errore;
     private Cassaforte cassaforte;
+    private AlertDialog finestra;
+    private boolean pronta;                      // la pagina ha finito di caricarsi
+    private volatile boolean appenaSalvata;      // chiave nuova, non ancora provata dal servizio
+    private long rimandata = -60000;
 
     @Override
     protected void onCreate(Bundle stato) {
@@ -97,7 +104,16 @@ public class MainActivity extends Activity {
         base.addView(avviso, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(base);
+        web.clearCache(true);                // GitHub fa riusare la pagina vecchia per 10 minuti: qui sempre l'ultima
         web.loadUrl(pagina);
+        if (!cassaforte.piena()) {
+            base.post(new Runnable() {
+                @Override
+                public void run() {
+                    chiediChiave(R.string.chiave_testo);
+                }
+            });
+        }
     }
 
     /** onPause/onResume avvisano la pagina, che al ritorno controlla se ci sono dati nuovi. */
@@ -115,6 +131,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (finestra != null) {
+            finestra.dismiss();
+        }
         ((ViewGroup) web.getParent()).removeView(web);
         web.destroy();
         super.onDestroy();
@@ -162,6 +181,8 @@ public class MainActivity extends Activity {
                 return false;
             } catch (IOException e) {
                 return false;
+            } catch (RuntimeException e) {      // alcuni telefoni segnalano cosi' i guasti del Keystore
+                return false;
             }
         }
 
@@ -178,6 +199,8 @@ public class MainActivity extends Activity {
             } catch (GeneralSecurityException e) {
                 return null;
             } catch (IOException e) {
+                return null;
+            } catch (RuntimeException e) {
                 return null;
             }
         }
@@ -196,34 +219,100 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final String FORMA_CHIAVE = "[A-Za-z0-9._-]{10,200}";
+    private static final String FORMA_CHIAVE = "[!-~]{10,300}";
+    private static final String ISCRIZIONE = "https://odss-api.com/en/signup";
 
-    private void chiediChiave() {
+    /** La pagina riceve la chiave nuova (senza vederla) e apre il pannello, dove si legge com'e' andata. */
+    private static final String CHIAVE_SALVATA = "(function(){if(!window.__chiave)return;__chiave(true);"
+            + "var d=document.getElementById('pannello');if(d&&!d.open)document.getElementById('quote').click()})()";
+
+    /** Sceglie SNAI una volta sola; dopo resta il bookmaker scelto nel pannello. */
+    private static final String SCEGLI_SNAI = "(function(){var s=document.getElementById('libro');if(!s)return false;"
+            + "s.value='snai';if(s.value!=='snai')return false;s.dispatchEvent(new Event('change'));return true})()";
+
+    /** Si apre da sola all'avvio finche' la chiave manca, anche se la pagina non si e' ancora caricata. */
+    private void chiediChiave(int messaggio) {
+        if (isFinishing() || (finestra != null && finestra.isShowing())) {
+            return;
+        }
+        int m = Math.round(20 * getResources().getDisplayMetrics().density);
         final EditText campo = new EditText(this);
         campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         campo.setHint("odss_live_...");
-        int m = Math.round(20 * getResources().getDisplayMetrics().density);
-        FrameLayout cornice = new FrameLayout(this);
+        Button crea = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        crea.setText(R.string.chiave_crea);
+        crea.setAllCaps(false);
+        crea.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                apri(Uri.parse(ISCRIZIONE));
+            }
+        });
+        LinearLayout cornice = new LinearLayout(this);
+        cornice.setOrientation(LinearLayout.VERTICAL);
         cornice.setPadding(m, m / 2, m, 0);
         cornice.addView(campo);
-        new AlertDialog.Builder(this).setTitle(R.string.chiave_titolo).setMessage(R.string.chiave_testo).setView(cornice)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.salva, new DialogInterface.OnClickListener() {
+        cornice.addView(crea);
+        finestra = new AlertDialog.Builder(this).setTitle(R.string.chiave_titolo).setMessage(messaggio).setView(cornice)
+                .setNegativeButton(R.string.non_ora, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int quale) {
-                        String v = campo.getText().toString().trim();
-                        campo.setText("");
-                        if (!v.matches(FORMA_CHIAVE)) {
-                            Toast.makeText(MainActivity.this, R.string.chiave_errata, Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        boolean fatto = cassaforte.salva(v);
-                        if (!fatto) {
-                            Toast.makeText(MainActivity.this, R.string.chiave_no, Toast.LENGTH_LONG).show();
-                        }
-                        web.evaluateJavascript("__chiave(" + fatto + ")", null);
+                        rimandata = SystemClock.elapsedRealtime();
                     }
-                }).show();
+                })
+                .setNeutralButton(R.string.incolla, null).setPositiveButton(R.string.salva, null).create();
+        finestra.setCanceledOnTouchOutside(false);      // un tocco fuori non deve farla sparire
+        finestra.show();
+        // Collegati dopo show(): cosi' la finestra resta aperta se la chiave non va bene.
+        finestra.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ClipboardManager appunti = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                ClipData c = appunti == null ? null : appunti.getPrimaryClip();
+                CharSequence t = c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).coerceToText(MainActivity.this);
+                String chiave = pulita(t);
+                if (chiave.isEmpty()) {
+                    campo.setError(getString(R.string.appunti_vuoti));
+                } else {
+                    campo.setError(null);
+                    campo.setText(chiave);
+                    campo.setSelection(campo.length());
+                }
+            }
+        });
+        finestra.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String chiave = pulita(campo.getText());
+                if (!chiave.matches(FORMA_CHIAVE)) {
+                    campo.setError(getString(R.string.chiave_errata));
+                    return;
+                }
+                if (!cassaforte.salva(chiave)) {
+                    campo.setError(getString(R.string.chiave_no));
+                    return;
+                }
+                campo.setText("");
+                finestra.dismiss();
+                appenaSalvata = true;
+                if (pronta) {
+                    web.evaluateJavascript(CHIAVE_SALVATA, null);
+                }
+            }
+        });
+    }
+
+    /** Toglie spazi, a capo e caratteri invisibili che si copiano insieme alla chiave. */
+    private static String pulita(CharSequence t) {
+        return t == null ? "" : t.toString().replaceAll("[^!-~]", "");
+    }
+
+    private void apri(Uri u) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, u));
+        } catch (ActivityNotFoundException e) {
+            // nessun browser installato: non si apre nulla
+        }
     }
 
     /**
@@ -246,8 +335,9 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (!isFinishing()) {
-                        chiediChiave();
+                    // la pagina la chiede anche da sola: non deve ricomparire subito dopo un "Non ora"
+                    if (SystemClock.elapsedRealtime() - rimandata > 5000) {
+                        chiediChiave(R.string.chiave_testo);
                     }
                 }
             });
@@ -278,7 +368,7 @@ public class MainActivity extends Activity {
         /** Usato dalle pagine della versione 1.1. */
         @JavascriptInterface
         public void chiedi(final String query, final String chiave, final String id) {
-            if (!id.matches("q[0-9]{1,9}") || !query.matches("[A-Za-z0-9%&=._+*-]*") || !chiave.matches("[A-Za-z0-9._-]{1,200}")) {
+            if (!id.matches("q[0-9]{1,9}") || !query.matches("[A-Za-z0-9%&=._+*-]*") || !chiave.matches("[!-~]{1,300}")) {
                 return;
             }
             new Thread(new Runnable() {
@@ -307,11 +397,18 @@ public class MainActivity extends Activity {
                     }
                     corpi.put(id, corpo);
                     final String avviso = "__ponte('" + id + "'," + stato + ",'" + limite + "','" + resto + "')";
+                    final boolean rifiutata = stato == 401 && appenaSalvata;
+                    if (stato != 0) {
+                        appenaSalvata = false;
+                    }
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             if (!isDestroyed()) {
                                 web.evaluateJavascript(avviso, null);
+                                if (rifiutata) {
+                                    chiediChiave(R.string.chiave_rifiutata);
+                                }
                             }
                         }
                     });
@@ -354,12 +451,29 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView v, String url, Bitmap icona) {
             errore = false;
+            pronta = false;
         }
 
         @Override
         public void onPageFinished(WebView v, String url) {
-            if (!errore) {
-                avviso.setVisibility(View.GONE);
+            if (errore) {
+                return;
+            }
+            avviso.setVisibility(View.GONE);
+            pronta = true;
+            final SharedPreferences scelte = getSharedPreferences("scelte", MODE_PRIVATE);
+            if (!scelte.getBoolean("snai", false)) {
+                v.evaluateJavascript(SCEGLI_SNAI, new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String fatto) {
+                        if ("true".equals(fatto)) {
+                            scelte.edit().putBoolean("snai", true).apply();
+                        }
+                    }
+                });
+            }
+            if (appenaSalvata) {              // chiave salvata prima che la pagina fosse pronta
+                v.evaluateJavascript(CHIAVE_SALVATA, null);
             }
         }
 
@@ -385,11 +499,7 @@ public class MainActivity extends Activity {
             }
             Uri u = Uri.parse(url);
             if ("https".equals(u.getScheme())) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, u));
-                } catch (ActivityNotFoundException e) {
-                    // nessun browser installato: non si apre nulla
-                }
+                apri(u);
             }
             return true;
         }
