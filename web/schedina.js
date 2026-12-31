@@ -79,12 +79,17 @@ const Schedina = (() => {
     const base = senzaMargine(o), p = tipo === 'combo' ? {} : { ...base }; modello = { ...modello };
     if (tipo !== 'semplici' && gol) {
       const k = Object.keys(o).filter(x => x.includes('+')), a = k.length && matrice(...gol, base), b = k.length && matrice(...gol);
-      for (const x of k) { const q = prob(a, x); if (q >= 0.05) { p[x] = q; modello[x] = prob(b, x); } }
+      // sulle combo Eurobet trattiene circa il 16%: se una sembra costare meno del 10% e' piu' facile che sia ottimista la stima
+      for (const x of k) { const q = Math.min(prob(a, x), 0.9 / o[x]); if (q >= 0.05) { p[x] = q; modello[x] = prob(b, x); } }
     }
     return Object.keys(p).filter(k => o[k] >= 1.05 && modello[k] !== undefined && Math.abs(modello[k] - p[k]) <= 0.25 && (!stretto || modello[k] >= 0.85 * p[k])
       && !controFavorita(k, base) && !controFavorita(k, modello))
       .map(k => ({ k, o: o[k], p: p[k], modello: modello[k] }));
   };
+
+  // Giocate equilibrate: nessuna porta da sola quasi tutto il rischio e nessuna e' solo un riempitivo. Il massimo dipende
+  // dalla quota media che serve a ogni partita (15 in sei partite: circa 1,57 l'una, massimo 2,50).
+  const equilibrio = (quota, n) => { const max = Math.max(2.5, 1.5 * quota ** (1 / Math.max(n, 1))); return e => e.o >= 1.15 && e.o <= max; };
 
   // Le quote del bookmaker scelto, piu' quelle che gli mancano prese dall'altro. Ogni probabilita' viene dalle quote
   // dello stesso bookmaker che paga: mescolandole sembrerebbero convenienti giocate che non lo sono.
@@ -143,13 +148,15 @@ const Schedina = (() => {
     M.set('schedina', JSON.stringify({ quota, puntata, minimo, codice, tipo }));
     try { await carica(); } catch { return avviso('Non riesco a leggere le partite. Controlla la connessione e riprova.'); }
     if (!globalThis.Quote.quando()) return stato();
-    const tutte = pronte(codice), libro = globalThis.Quote.nome(), prova = (stretto, saltaViste) => componi({ quota, minimo, fisse, unaCombo: tipo === 'una',
-      partite: tutte.filter(p => !tolte.has(p.id) && !(saltaViste && viste.has(p.id))).map(p => ({ ...p, esiti: tutti(p, stretto, tipo) })).filter(p => p.esiti.length) });
+    const tutte = pronte(codice), libro = globalThis.Quote.nome(), resta = quota / fisse.reduce((t, g) => t * g.o, 1), va = equilibrio(resta, minimo - fisse.length), prova = (stretto, saltaViste, pari = true) => componi({ quota, minimo, fisse, unaCombo: tipo === 'una',
+      partite: tutte.filter(p => !tolte.has(p.id) && !(saltaViste && viste.has(p.id))).map(p => ({ ...p, esiti: tutti(p, stretto, tipo).filter(e => !pari || va(e)) })).filter(p => p.esiti.length) });
     if (fisse.length && fisse.reduce((t, g) => t * g.o, 1) > quota * 1.15) return avviso(`Le giocate inserite a mano superano già la quota ${num(quota)}: alza la quota totale o togline una.`);
     if ((tipo === 'combo' || tipo === 'una') && !tutte.some(p => Object.keys({ ...p.o, ...p.o2 }).some(k => k.includes('+')))) return avviso('Per queste partite non ci sono ancora quote per le combo: prova con più campionati.');
     let r = prova(true, true); if (r) return disegna(r, puntata, false);
     if (viste.size) { viste.clear(); r = prova(true, false); if (r) return disegna(r, puntata, false); }
     r = prova(false, false); if (r) return disegna(r, puntata, true);
+    r = prova(true, false, false); if (r) return disegna(r, puntata, false);      // poche partite: meglio sbilanciata che niente
+    r = prova(false, false, false); if (r) return disegna(r, puntata, true);
     const n = tutte.filter(p => !tolte.has(p.id)).length;
     avviso(n + fisse.length < minimo ? `Con le quote ${libro} ci sono solo ${n} partite in questo campionato: scegli più campionati o meno partite.`
       : 'Nessuna combinazione arriva a questa quota: prova con più campionati o con una quota diversa.');
@@ -211,7 +218,7 @@ const Schedina = (() => {
       if (o) t[1].append(' ', el('small', `paga ${num(o)}`, 'q')); else if (altro?.o[r.dataset.c]) t[1].append(' ', el('small', `${nomeAltro} ${num(altro.o[r.dataset.c])}`, 'q'));
     }
   };
-  return { avvia, aggiornata: stato, combo, componi, esiti, tutti, senzaMargine, matrice, prob, nome };
+  return { avvia, aggiornata: stato, combo, componi, esiti, tutti, equilibrio, senzaMargine, matrice, prob, nome };
 })();
 globalThis.Schedina = Schedina;
 if (typeof module !== 'undefined') module.exports = Schedina;

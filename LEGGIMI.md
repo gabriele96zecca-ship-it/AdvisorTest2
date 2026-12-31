@@ -55,8 +55,8 @@ Compaiono da sole sotto 1, X, 2 e Over/Under 2.5 appena football-data.co.uk le p
 
 **Crea una schedina** sta nel menù in alto e in cima a ogni campionato. Scegli campionato, quota totale, puntata e quante partite: l'app cerca la combinazione più probabile che arriva a quella quota, con le quote scaricate dal telefono (serve la chiave). Non gioca nulla.
 
-- La probabilità viene dalle quote del bookmaker tolto il margine; non propone mai giocate contro una favorita netta (oltre 10 punti di probabilità sull'altra squadra, per le quote o per il modello) e scarta gli esiti che il modello vede molto peggio delle quote (sotto l'85%). Con le percentuali del solo modello la schedina a quota 8 dichiarava il 15% e vinceva il 10%: per questo non si usano da sole.
-- Prova su 11.406 partite reali dal 2008 al 2019 con quote 1X2 e Over/Under 2.5: 3.424 schedine a quota 8, dichiarato 10,4%, vinto 10,6%, tornati 86 € ogni 100 €. Con almeno 5 partite ne tornavano 82.
+- La probabilità viene dalle quote del bookmaker tolto il margine; non propone mai giocate contro una favorita netta (oltre 10 punti di probabilità sull'altra squadra, per le quote o per il modello) scarta gli esiti che il modello vede molto peggio delle quote (sotto l'85%) e tiene le giocate equilibrate: niente quote sotto 1,15 e nessuna molto più alta della media che serve. Con le percentuali del solo modello la schedina a quota 8 dichiarava il 15% e vinceva il 10%: per questo non si usano da sole.
+- Prova su 11.406 partite reali dal 2008 al 2019 con quote 1X2 e Over/Under 2.5: 3.390 schedine a quota 8, dichiarato 10,4%, vinto 10,9%, tornati 89 € ogni 100 €. Con almeno 5 partite ne tornavano 73.
 - In ogni scheda **Combo e risultati esatti** mostra probabilità e quota giusta (il punto di pareggio). Con le quote del bookmaker i numeri si ricalcolano e diventano più precisi.
 - Con **Eurobet** (il bookmaker di partenza) arrivano anche le quote di combo e risultati esatti, e la schedina può usare le combo: si sceglie in **Tipo di giocate**. Eurobet però nel servizio non ha la doppia chance semplice (1X, X2, 12).
 - **Sportium** ha la doppia chance e i risultati esatti, ma non le combo.

@@ -48,4 +48,7 @@ for (let giro = 0; giro < 30; giro++) {
 }
 const mia = { 1: 2.1, X: 3.3, 2: 3.5, 'O2.5': 1.9, 'U2.5': 1.85 }, sua = { ...mia, 1: 2.2, '1X': 1.3, '1+O2.5': 3.6 }, mix = S.tutti({ o: mia, o2: sua, modello: { 1: 0.5, '1X': 0.75 }, gol: [1.6, 1.1, -0.08] }, false, 'tutte');
 assert.deepStrictEqual(mix.map(e => [e.k, e.o, !!e.altrui]), [['1', 2.1, false], ['1X', 1.3, true], ['1+O2.5', 3.6, true]]);
+// equilibrio: la schedina a quota 15 in 6 partite del 31/12/2026 aveva 12 + Over 3.5 a 4,40 e 1X a 1,05
+const va = S.equilibrio(15, 6); assert.deepStrictEqual([4.40, 1.15, 1.30, 1.05, 1.95, 2.5].map(o => va({ o })), [false, true, true, false, true, true]);
+assert(S.equilibrio(8, 3)({ o: 3 }) && !S.equilibrio(8, 3)({ o: 3.2 }) && S.equilibrio(30, 3)({ o: 4.6 }));
 console.log('schedina ok');
