@@ -50,11 +50,12 @@ const Schedina = (() => {
     const P = 0.01, L = Math.log(resta) - 1e-9, alto = Math.max(Math.log(resta * largo), P), usate = new Set(fisse.map(g => g.id));
     const eCombo = k => k.includes('+'), gia = !unaCombo || fisse.some(g => eCombo(g.k));
     let stati = new Map([[-1, { n: 0, l: 0, v: 0, c: gia, g: null }]]);
-    for (const m of partite) {
-      if (usate.has(m.id)) continue;
+    const giro = partite.filter(m => !usate.has(m.id)); let mancano = giro.length;
+    for (const m of giro) {
+      mancano--;
       // un esito che paga meno ed e' anche meno probabile di un altro della stessa partita non serve
       const utili = m.esiti.filter(e => !m.esiti.some(f => f !== e && f.o >= e.o && f.p >= e.p && (f.o > e.o || f.p > e.p) && (!unaCombo || eCombo(f.k) || !eCombo(e.k))));
-      const nuovi = new Map(stati);
+      const nuovi = new Map(); for (const [k, x] of stati) if (x.n + mancano >= min) nuovi.set(k, x);      // saltarla si puo' solo se poi ne restano abbastanza
       for (const x of stati.values()) if (x.n < max) for (const e of utili) {
         const l = x.l + Math.log(e.o); if (l > alto) continue;
         const c = x.c || eCombo(e.k), k = ((x.n + 1) * 8192 + Math.floor((l - L) / P) + 4096) * 2 + c, v = x.v + Math.log(e.p), gemello = nuovi.get(k);
@@ -74,6 +75,20 @@ const Schedina = (() => {
     return !segno.includes(scarto > 0 ? '1' : '2');
   };
   // tipo: 'tutte', 'semplici' o 'combo'. Le combo si contano sulle matrici dei risultati, una dalle quote e una dal modello.
+  // Tutte le partite del campionato, una giocata ciascuna. Se gia' prendendo sempre l'esito piu' probabile si supera la quota
+  // chiesta, quella e' la schedina piu' probabile che ci arriva; altrimenti si cerca la combinazione giusta.
+  const componiTutte = ({ partite, quota, fisse = [], unaCombo = false }) => {
+    const altre = partite.filter(p => !fisse.some(g => g.id === p.id)), eCombo = e => e.k.includes('+'), meglio = v => v.reduce((a, b) => b.p > a.p ? b : a);
+    const g = altre.map(m => ({ id: m.id, m, ...meglio(m.esiti) }));
+    if (unaCombo && ![...fisse, ...g].some(eCombo)) {                       // la combo entra dove si perde meno probabilita'
+      let dove = -1, perdita = 0, e = null;
+      altre.forEach((m, i) => { const c = m.esiti.filter(eCombo); if (c.length) { const x = meglio(c); if (x.p / g[i].p > perdita) { perdita = x.p / g[i].p; dove = i; e = x; } } });
+      if (!e) return null; g[dove] = { id: altre[dove].id, m: altre[dove], ...e };
+    }
+    const tutte = [...fisse, ...g].sort((a, b) => a.m.t - b.m.t), q = tutte.reduce((t, x) => t * x.o, 1);
+    if (q >= quota) return { giocate: tutte, quota: q, prob: tutte.reduce((t, x) => t * x.p, 1), sopra: q > quota * 1.15 };
+    return componi({ partite: altre, quota, fisse, unaCombo, minimo: tutte.length, massimo: tutte.length });
+  };
   // Esiti che possono entrare: quotati, credibili e che il modello non vede molto peggio delle quote.
   const esiti = (o, modello, stretto = true, tipo = 'semplici', gol = null) => {
     const base = senzaMargine(o), p = tipo === 'combo' ? {} : { ...base }; modello = { ...modello };
@@ -101,7 +116,7 @@ const Schedina = (() => {
   // ---------------------------------------------------------------- pagina
   const M = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* vietata */ } } };
   const euro = v => v.toLocaleString('it-IT', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) + ' €', num = v => v.toFixed(2).replace('.', ','),
-    perc = v => (100 * v).toFixed(v < 0.1 ? 1 : 0).replace('.', ',') + '%', quando = t => new Date(t).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    perc = v => v < 0.0001 ? 'meno dello 0,01%' : (100 * v).toFixed(v < 0.01 ? 2 : v < 0.1 ? 1 : 0).replace('.', ',') + '%', quando = t => new Date(t).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const valore = t => { const v = parseFloat(String(t).trim().replace(',', '.')); return Number.isFinite(v) ? v : NaN; };
   let dati = null, fisse = [], viste = new Set(), tolte = new Set(), ultima = null, $ = null;
 
@@ -137,21 +152,42 @@ const Schedina = (() => {
     voce('Quote ' + libro, `delle ${new Date(globalThis.Quote.quando()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}: controllale prima di giocare`);
     box.append(testa, lista, dl);
     if (r.giocate.some(g => g.altrui)) box.append(el('p', `Le quote con scritto ${aiuto} non sono di ${libro}: lì possono essere un po' diverse, e quindi anche il totale.`, 't'));
+    if (r.sopra) box.append(el('p', `Con ${r.tutte} partite anche la schedina più probabile paga già ${num(r.quota)}, più della quota che hai chiesto.`, 't'));
+    if (r.fuori?.length) box.append(el('p', `Fuori dalla schedina: ${r.fuori.join(', ')}.`, 't'));
     const azioni = el('div', undefined, 'azioni');
-    azioni.append(bottone('Un\'altra schedina', () => { r.giocate.forEach(g => { if (!fisse.includes(g)) viste.add(g.id); }); crea(true); })); box.append(azioni);
+    azioni.append(bottone('Un\'altra schedina', () => { r.giocate.forEach(g => { if (!fisse.includes(g)) { viste.add(g.id); viste.add(g.id + ':' + g.k); } }); crea(true); })); box.append(azioni);
     $('esito').replaceChildren(box); ultima = r;
   };
+  // Schedina con tutto il campionato: si gioca ogni partita che ha una quota e non e' ancora iniziata, in qualunque giorno.
+  const intero = (tutte, { quota, puntata, codice, tipo }) => {
+    const buone = tutte.filter(p => !tolte.has(p.id)), va = equilibrio(quota, buone.length);
+    const scelte = () => buone.map(p => {
+      // dal gruppo migliore a quello che c'e': nessuna partita resta fuori finche' ha almeno una quota
+      const s = tutti(p, true, tipo), l = tutti(p, false, tipo), v = [s.filter(va), l.filter(va), s, l].find(x => x.length) || [], nuovi = v.filter(e => !viste.has(p.id + ':' + e.k));
+      return { ...p, esiti: nuovi.length ? nuovi : v, ripete: !nuovi.length };
+    }).filter(p => p.esiti.length);
+    let partite = scelte(); if (viste.size && partite.every(p => p.ripete)) { viste.clear(); partite = scelte(); }
+    const dentro = new Set([...partite, ...fisse].map(p => p.id)); if (dentro.size < 2) return avviso('In questo campionato non ci sono abbastanza partite con le quote: scegline un altro.');
+    const x = { partite, quota, fisse, unaCombo: tipo === 'una' }; let r = componiTutte(x);
+    if (!r && viste.size) { viste.clear(); r = componiTutte({ ...x, partite: partite = scelte() }); }
+    if (!r) return avviso(`Con tutte le ${dentro.size} partite non si arriva a quota ${num(quota)} senza giocate troppo azzardate: abbassala un po'.`);
+    const c = dati.campionati.find(y => y.codice === codice), fuori = c.partite.map((p, i) => ({ p, id: `${codice}-${i}` })).filter(y => !dentro.has(y.id) && !tolte.has(y.id))
+      .map(({ p, id }) => `${p.casa} - ${p.ospite} (${p.orario_confermato && Date.parse(p.inizio) < Date.now() + 12e4 ? 'già iniziata' : tutte.some(t => t.id === id) ? 'senza combo' : 'senza quota o già iniziata'})`);
+    disegna({ ...r, tutte: dentro.size, fuori }, puntata, false);
+  };
   const crea = async altra => {
-    const quota = valore($('quotatot').value), puntata = valore($('puntata').value), minimo = +$('numero').value, codice = $('dove').value, tipo = $('tipo').value;
+    const quota = valore($('quotatot').value), puntata = valore($('puntata').value), ogni = $('numero').value === 'tutte', minimo = ogni ? 2 : +$('numero').value, codice = $('dove').value, tipo = $('tipo').value;
     if (!(quota >= 1.5 && quota <= 1000)) return avviso('Scrivi una quota totale fra 1,5 e 1000.');
     if (!(puntata > 0)) return avviso('Scrivi quanto vuoi giocare.');
-    M.set('schedina', JSON.stringify({ quota, puntata, minimo, codice, tipo }));
+    M.set('schedina', JSON.stringify({ quota, puntata, minimo: $('numero').value, codice, tipo }));
     try { await carica(); } catch { return avviso('Non riesco a leggere le partite. Controlla la connessione e riprova.'); }
     if (!globalThis.Quote.quando()) return stato();
     const tutte = pronte(codice), libro = globalThis.Quote.nome(), resta = quota / fisse.reduce((t, g) => t * g.o, 1), va = equilibrio(resta, minimo - fisse.length), prova = (stretto, saltaViste, pari = true) => componi({ quota, minimo, fisse, unaCombo: tipo === 'una',
       partite: tutte.filter(p => !tolte.has(p.id) && !(saltaViste && viste.has(p.id))).map(p => ({ ...p, esiti: tutti(p, stretto, tipo).filter(e => !pari || va(e)) })).filter(p => p.esiti.length) });
-    if (fisse.length && fisse.reduce((t, g) => t * g.o, 1) > quota * 1.15) return avviso(`Le giocate inserite a mano superano già la quota ${num(quota)}: alza la quota totale o togline una.`);
+    if (ogni && codice === 'TUTTE') return avviso('"Tutte" vale per un campionato alla volta: sceglilo in "Partite di".');
+    if (!ogni && fisse.length && fisse.reduce((t, g) => t * g.o, 1) > quota * 1.15) return avviso(`Le giocate inserite a mano superano già la quota ${num(quota)}: alza la quota totale o togline una.`);
     if ((tipo === 'combo' || tipo === 'una') && !tutte.some(p => Object.keys({ ...p.o, ...p.o2 }).some(k => k.includes('+')))) return avviso('Per queste partite non ci sono ancora quote per le combo: prova con più campionati.');
+    if (ogni) return intero(tutte, { quota, puntata, codice, tipo });
     let r = prova(true, true); if (r) return disegna(r, puntata, false);
     if (viste.size) { viste.clear(); r = prova(true, false); if (r) return disegna(r, puntata, false); }
     r = prova(false, false); if (r) return disegna(r, puntata, true);
@@ -218,7 +254,7 @@ const Schedina = (() => {
       if (o) t[1].append(' ', el('small', `paga ${num(o)}`, 'q')); else if (altro?.o[r.dataset.c]) t[1].append(' ', el('small', `${nomeAltro} ${num(altro.o[r.dataset.c])}`, 'q'));
     }
   };
-  return { avvia, aggiornata: stato, combo, componi, esiti, tutti, equilibrio, senzaMargine, matrice, prob, nome };
+  return { avvia, aggiornata: stato, combo, componi, componiTutte, esiti, tutti, equilibrio, senzaMargine, matrice, prob, nome };
 })();
 globalThis.Schedina = Schedina;
 if (typeof module !== 'undefined') module.exports = Schedina;

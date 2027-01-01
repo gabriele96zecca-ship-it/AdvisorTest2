@@ -51,4 +51,12 @@ assert.deepStrictEqual(mix.map(e => [e.k, e.o, !!e.altrui]), [['1', 2.1, false],
 // equilibrio: la schedina a quota 15 in 6 partite del 31/12/2026 aveva 12 + Over 3.5 a 4,40 e 1X a 1,05
 const va = S.equilibrio(15, 6); assert.deepStrictEqual([4.40, 1.15, 1.30, 1.05, 1.95, 2.5].map(o => va({ o })), [false, true, true, false, true, true]);
 assert(S.equilibrio(8, 3)({ o: 3 }) && !S.equilibrio(8, 3)({ o: 3.2 }) && S.equilibrio(30, 3)({ o: 4.6 }));
+// tutte le partite del campionato: una giocata ciascuna, confronto con tutte le combinazioni
+for (let giro = 0; giro < 40; giro++) {
+  const v = Array.from({ length: 6 }, (_, i) => ({ id: 't' + i, t: i, esiti: ['1', '1X', 'O2.5', '1+GG'].map(k => { const x = 0.3 + 0.55 * caso(); return { k, p: x, o: 0.93 / x }; }) })), quota = [4, 15, 40][giro % 3], una = giro % 2 === 1; let top = 0;
+  const tutte = (i, a, b, c) => { if (i === 6) { if (a >= quota && (c || !una)) top = Math.max(top, b); return; } for (const e of v[i].esiti) tutte(i + 1, a * e.o, b * e.p, c || e.k.includes('+')); };
+  tutte(0, 1, 1, false); const x = S.componiTutte({ partite: v, quota, unaCombo: una });
+  if (top) { assert(x && x.giocate.length === 6 && new Set(x.giocate.map(g => g.id)).size === 6 && x.quota >= quota * 0.9999 && x.prob >= top * 0.96, `${x?.prob} ${top}`); if (una) assert(x.giocate.some(g => g.k.includes('+'))); }
+}
+const alta = S.componiTutte({ partite: Array.from({ length: 12 }, (_, i) => ({ id: i, t: i, esiti: [{ k: '1X', p: 0.75, o: 1.27 }, { k: '1', p: 0.5, o: 1.9 }] })), quota: 8 }); assert(alta.sopra && alta.giocate.length === 12 && alta.giocate.every(g => g.k === '1X'));
 console.log('schedina ok');
