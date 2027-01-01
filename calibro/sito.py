@@ -16,7 +16,7 @@ from .report import CSS, DARK, DAYS, LABELS, MONTHS, body, odd, orario, pct, tag
 WEB = db.ROOT / "web"
 TUTTE = "TUTTE"
 SCHEDINA = "SCHEDINA"
-SCRIPT = ("quote.js", "schedina.js")
+SCRIPT = ("quote.js", "schedina.js", "pdf.js")
 
 # Prova su 11.406 partite dal 2008 al 2019 (5 campionati maggiori) con quote reali 1X2 e Over/Under 2.5.
 ESATTI = {"n": "11.406", "detto": "12,6", "uscito": "12,2", "tre": "circa 1 volta su 400"}
@@ -98,8 +98,8 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch((
 }"""
 
 # Prima la rete, poi la copia salvata: senza connessione restano i campionati gia' aperti.
-SW = """const C='giornata-5';
-self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','versione.json','dati.json','quote.js','schedina.js','c/SCHEDINA.html','icona-192.png','c/TUTTE.html','c/I1.html'])).catch(()=>{}).then(()=>self.skipWaiting())));
+SW = """const C='giornata-6';
+self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','versione.json','dati.json','quote.js','schedina.js','pdf.js','c/SCHEDINA.html','icona-192.png','c/TUTTE.html','c/I1.html'])).catch(()=>{}).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
  e.respondWith(fetch(e.request,{cache:'no-cache'}).then(r=>{if(r.ok){const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(e.request,k)))}return r})

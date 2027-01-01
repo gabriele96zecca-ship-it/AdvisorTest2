@@ -157,27 +157,37 @@ const Schedina = (() => {
 
   const firma = r => r.giocate.map(g => g.id + ':' + g.k).sort().join();
   const MASSIMA = 50000;      // vincita massima per schedina in Italia, D.M. 1 agosto 2022 n. 145
+  // Tutto quello che si legge sulla schedina, una volta sola: lo usano la pagina e il PDF.
+  const foglio = (r, puntata) => {
+    const libro = globalThis.Quote.nome(), aiuto = globalThis.Quote.nome(true), pagata = Math.min(puntata * r.quota, MASSIMA), lette = new Date(globalThis.Quote.quando()), ora = { hour: '2-digit', minute: '2-digit' }, note = [];
+    if (r.giocate.some(g => g.altrui)) note.push(`Le quote con scritto ${aiuto} non sono di ${libro}: lì possono essere un po' diverse, e quindi anche il totale.`);
+    const consiglio = !r.sopra ? '' : r.giocate.length > 1 ? `Con ${r.giocate.length} giocate di questo tipo si parte da una quota più alta di quella che hai chiesto: per abbassarla scegli meno partite.` : 'Una giocata di questo tipo paga già più della quota che hai chiesto.'; if (consiglio) note.push(consiglio);
+    if (puntata * r.quota > MASSIMA) note.push('In Italia una schedina può pagare al massimo 50.000 €, anche se la quota darebbe di più.');
+    if (r.fuori?.length) note.push(`Fuori dalla schedina: ${r.fuori.join(', ')}.`);
+    return {
+      creata: `${new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })} alle ${new Date().toLocaleTimeString('it-IT', ora)}`, quota: totale(r.quota), puntata: euro(puntata), vincita: euro(Math.round(pagata * 100) / 100), note, consiglio, lette: lette.toLocaleString('it-IT', { day: 'numeric', month: 'short', ...ora }),
+      righe: r.giocate.map(g => ({ quando: `${quando(g.m.t)}, ${g.m.dove}`, nome: g.m.nome, giocata: nome(g.k), quota: num(g.o), libro: g.altrui ? aiuto : libro,
+        sotto: fisse.includes(g) ? `probabilità ${perc(g.p)}, aggiunta da te` : `probabilità ${perc(g.p)} dalle quote, ${perc(g.modello)} per il modello` })),
+      voci: [['Probabilità', `${perc(r.prob)}, circa 1 volta su ${Math.round(1 / r.prob).toLocaleString('it-IT')}`], ['In media tornano', `${euro(Math.round(pagata * r.prob * 100) / 100)} ogni ${euro(puntata)} giocati`],
+        ['Quote ' + libro, `delle ${lette.toLocaleTimeString('it-IT', ora)}: controllale prima di giocare`]],
+    };
+  };
+  const SALVATA = { browser: 'PDF scaricato: lo trovi nei Download.', vecchia: 'Questa versione dell\'app non può salvare file. Installa Giornata 1.4 sopra quella che hai: la chiave resta.', app: '' };
   const disegna = (r, puntata) => {
-    const pagata = Math.min(puntata * r.quota, MASSIMA), box = el('article'), libro = globalThis.Quote.nome(), aiuto = globalThis.Quote.nome(true), testa = el('div', undefined, 'pick'), lista = el('ol', undefined, 'giocate');
-    const vincita = el('div', euro(Math.round(pagata * 100) / 100), 'big'); vincita.append(el('small', `con ${euro(puntata)}`)); testa.append(el('div', 'Quota ' + totale(r.quota), 'big'), vincita);
-    for (const g of r.giocate) {
-      const li = el('li'), a = el('div'), mano = fisse.includes(g);
-      a.append(el('small', `${quando(g.m.t)}, ${g.m.dove}`, 't'), el('b', g.m.nome), el('small', mano ? `probabilità ${perc(g.p)}, aggiunta da te` : `probabilità ${perc(g.p)} dalle quote, ${perc(g.modello)} per il modello`, 't'));
-      const b = bottone('Togli', () => { if (mano) { fisse = fisse.filter(x => x !== g); elencoFisse(); } else tolte.add(g.id); crea(); }); b.setAttribute('aria-label', 'Togli ' + g.m.nome);
-      const c = el('div', undefined, 'scelta'); c.append(el('strong', nome(g.k)), el('span', num(g.o))); if (g.altrui) c.append(el('small', aiuto, 't')); c.append(b); li.append(a, c); lista.append(li);
-    }
-    const dl = el('dl'), voce = (k, v) => dl.append(el('dt', k), el('dd', v)), su = Math.round(1 / r.prob);
-    voce('Probabilità', `${perc(r.prob)}, circa 1 volta su ${su.toLocaleString('it-IT')}`);
-    voce('In media tornano', `${euro(Math.round(pagata * r.prob * 100) / 100)} ogni ${euro(puntata)} giocati`);
-    voce('Quote ' + libro, `delle ${new Date(globalThis.Quote.quando()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}: controllale prima di giocare`);
-    box.append(testa, lista, dl);
-    if (r.giocate.some(g => g.altrui)) box.append(el('p', `Le quote con scritto ${aiuto} non sono di ${libro}: lì possono essere un po' diverse, e quindi anche il totale.`, 't'));
-    if (r.sopra) box.append(el('p', r.giocate.length > 1 ? `Con ${r.giocate.length} giocate di questo tipo si parte da una quota più alta di quella che hai chiesto: per abbassarla scegli meno partite.` : 'Una giocata di questo tipo paga già più della quota che hai chiesto.', 't'));
-    if (puntata * r.quota > MASSIMA) box.append(el('p', 'In Italia una schedina può pagare al massimo 50.000 €, anche se la quota darebbe di più.', 't'));
-    if (r.fuori?.length) box.append(el('p', `Fuori dalla schedina: ${r.fuori.join(', ')}.`, 't'));
+    const f = foglio(r, puntata), box = el('article'), testa = el('div', undefined, 'pick'), lista = el('ol', undefined, 'giocate'), vincita = el('div', f.vincita, 'big');
+    vincita.append(el('small', `con ${f.puntata}`)); testa.append(el('div', 'Quota ' + f.quota, 'big'), vincita);
+    r.giocate.forEach((g, i) => {
+      const riga = f.righe[i], li = el('li'), a = el('div'); a.append(el('small', riga.quando, 't'), el('b', riga.nome), el('small', riga.sotto, 't'));
+      const b = bottone('Togli', () => { if (fisse.includes(g)) { fisse = fisse.filter(x => x !== g); elencoFisse(); } else tolte.add(g.id); crea(); }); b.setAttribute('aria-label', 'Togli ' + riga.nome);
+      const c = el('div', undefined, 'scelta'); c.append(el('strong', riga.giocata), el('span', riga.quota)); if (g.altrui) c.append(el('small', riga.libro, 't')); c.append(b); li.append(a, c); lista.append(li);
+    });
+    const dl = el('dl'); for (const [k, v] of f.voci) dl.append(el('dt', k), el('dd', v));
+    box.append(testa, lista, dl, ...f.note.map(t => el('p', t, 't')));
     if (r.stessa) box.append(el('p', 'Con queste scelte non c\'è un\'altra schedina valida: è la stessa di prima.', 't'));
-    const azioni = el('div', undefined, 'azioni');
-    azioni.append(bottone('Un\'altra schedina', () => { r.giocate.forEach(g => { if (!fisse.includes(g)) { viste.add(g.id); viste.add(g.id + ':' + g.k); } }); crea(true); })); box.append(azioni);
+    const azioni = el('div', undefined, 'azioni'), salvata = el('p', '', 't'); salvata.setAttribute('role', 'status');
+    // il PDF riporta la schedina che si vede, con l'ora in cui e' stata creata, anche se intanto le quote sono cambiate
+    azioni.append(bottone('Salva schedina (PDF)', () => { let esito; try { esito = SALVATA[globalThis.SchedinaPdf.salva({ ...f, note: f.note.filter(t => t !== f.consiglio), voci: [f.voci[0], f.voci[1], [f.voci[2][0], `lette il ${f.lette}`]] })]; } catch { esito = 'Non riesco a creare il PDF.'; } salvata.textContent = esito; }, 'salva'),
+      bottone('Un\'altra schedina', () => { r.giocate.forEach(g => { if (!fisse.includes(g)) { viste.add(g.id); viste.add(g.id + ':' + g.k); } }); crea(true); })); box.append(azioni, salvata);
     $('esito').replaceChildren(box); ultima = r; mostrate.add(firma(r));
   };
   // Schedina con tutto il campionato: si gioca ogni partita che ha una quota e non e' ancora iniziata, in qualunque giorno.

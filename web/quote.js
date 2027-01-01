@@ -146,7 +146,7 @@ const Quote = (() => {
     if (stato === 401 || stato === 403) return 'La chiave non è valida. Controllala e salvala di nuovo.';
     if (stato === 429) return /retry_at/.test(corpo) ? 'Hai finito gli aggiornamenti di questo mese.' : 'Troppe richieste ravvicinate: riprova fra un minuto.';
     if (stato === 0) return globalThis.Ponte ? 'Il servizio delle quote non risponde. Controlla la connessione.'
-      : 'Il browser non riesce a leggere il servizio delle quote. Usa l\'app Android Giornata 1.3.';
+      : 'Il browser non riesce a leggere il servizio delle quote. Usa l\'app Android Giornata.';
     return `Il servizio delle quote ha risposto con un errore (${stato}).`;
   };
   // Il bookmaker scelto e quello che lo completa arrivano nella stessa richiesta: non ne costa una in piu'.

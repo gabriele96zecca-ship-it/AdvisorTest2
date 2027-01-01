@@ -109,7 +109,9 @@ class Server(Base):
         for k in ("1", "X", "2", "1X", "GG", "O2.5", "U3.5"):
             self.assertIn(f'data-m="{k}"' if len(k) > 1 else f"data-m='{k}'", serie_a)
         self.assertNotIn('class="q"', serie_a)                       # le aggiunge solo il telefono
-        self.assertTrue((self.dest / "quote.js").exists())
+        for f in ("quote.js", "schedina.js", "pdf.js"):
+            self.assertTrue((self.dest / f).exists())
+            self.assertIn(f"'{f}'", (self.dest / "sw.js").read_text(encoding="utf-8"))
         for f in self.dest.rglob("*.*"):
             if f.suffix in (".html", ".js", ".json"):
                 self.assertNotRegex(f.read_text(encoding="utf-8"), r"odss_live_\w")
@@ -123,6 +125,11 @@ class Server(Base):
     def test_schedina(self):
         r = subprocess.run(["node", str(Path(__file__).with_name("schedina.test.js"))], capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "schedina ok"), r.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node non installato")
+    def test_pdf(self):
+        r = subprocess.run(["node", str(Path(__file__).with_name("pdf.test.js"))], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "pdf ok"), r.stderr)
 
     def test_tutte_le_fonti_giu_non_pubblica_nulla(self):
         for web in (Web(), Web(("", requests.ConnectionError())), Web(("", Resp(HEAD)))):

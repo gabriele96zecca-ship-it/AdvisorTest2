@@ -5,12 +5,14 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
@@ -21,7 +23,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
-import android.webkit.ValueCallback;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -33,10 +34,15 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.GeneralSecurityException;
@@ -226,10 +232,6 @@ public class MainActivity extends Activity {
     private static final String CHIAVE_SALVATA = "(function(){if(!window.__chiave)return;__chiave(true);"
             + "var d=document.getElementById('pannello');if(d&&!d.open)document.getElementById('quote').click()})()";
 
-    /** Sceglie SNAI una volta sola; dopo resta il bookmaker scelto nel pannello. */
-    private static final String SCEGLI_SNAI = "(function(){var s=document.getElementById('libro');if(!s)return false;"
-            + "s.value='snai';if(s.value!=='snai')return false;s.dispatchEvent(new Event('change'));return true})()";
-
     /** Si apre da sola all'avvio finche' la chiave manca, anche se la pagina non si e' ancora caricata. */
     private void chiediChiave(int messaggio) {
         if (isFinishing() || (finestra != null && finestra.isShowing())) {
@@ -315,6 +317,139 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- schedina in PDF
+    private static final int SCEGLI_CARTELLA = 1;
+    private static final String PDF = "application/pdf";
+
+    /** Da Android 10 un'app puo' scrivere nei Download senza permessi. Null se non riesce. */
+    private Uri neiDownload(String nome, byte[] dati) {
+        Uri u = null;
+        try {
+            ContentValues v = new ContentValues();
+            v.put("_display_name", nome);
+            v.put("mime_type", PDF);
+            v.put("relative_path", "Download");
+            v.put("is_pending", 1);                 // invisibile alle altre app finche' non e' completo
+            u = getContentResolver().insert(Uri.parse("content://media/external_primary/downloads"), v);
+            if (u == null) {
+                return null;
+            }
+            scrivi(u, dati);
+            v = new ContentValues();
+            v.put("is_pending", 0);
+            getContentResolver().update(u, v, null, null);
+            return u;
+        } catch (IOException e) {
+            scarta(u);
+        } catch (RuntimeException e) {              // permessi o memoria condivisa non disponibili
+            scarta(u);
+        }
+        return null;
+    }
+
+    private void scarta(Uri u) {
+        try {
+            if (u != null) {
+                getContentResolver().delete(u, null, null);
+            }
+        } catch (RuntimeException e) {
+            // resta un file vuoto e nascosto, che Android elimina da solo
+        }
+    }
+
+    private void scrivi(Uri u, byte[] dati) throws IOException {
+        OutputStream out = getContentResolver().openOutputStream(u);
+        if (out == null) {
+            throw new IOException("file non disponibile");
+        }
+        try {
+            out.write(dati);
+        } finally {
+            out.close();
+        }
+    }
+
+    /** Android piu' vecchi: la cartella si sceglie a mano. Il PDF aspetta nella memoria dell'app, che puo' essere chiusa nel frattempo. */
+    private void scegliCartella(String nome, byte[] dati) {
+        try {
+            FileOutputStream out = new FileOutputStream(inAttesa());
+            try {
+                out.write(dati);
+            } finally {
+                out.close();
+            }
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(PDF).putExtra(Intent.EXTRA_TITLE, nome), SCEGLI_CARTELLA);
+        } catch (IOException e) {
+            avvisa(R.string.pdf_no);
+        } catch (ActivityNotFoundException e) {
+            avvisa(R.string.pdf_no);
+        }
+    }
+
+    private File inAttesa() {
+        return new File(getCacheDir(), "schedina.pdf");
+    }
+
+    @Override
+    protected void onActivityResult(int richiesta, int esito, Intent risposta) {
+        super.onActivityResult(richiesta, esito, risposta);
+        if (richiesta != SCEGLI_CARTELLA || esito != RESULT_OK || risposta == null || risposta.getData() == null) {
+            return;
+        }
+        try {
+            ByteArrayOutputStream dati = new ByteArrayOutputStream();
+            InputStream in = new FileInputStream(inAttesa());
+            try {
+                byte[] b = new byte[16384];
+                for (int n = in.read(b); n >= 0; n = in.read(b)) {
+                    dati.write(b, 0, n);
+                }
+            } finally {
+                in.close();
+            }
+            scrivi(risposta.getData(), dati.toByteArray());
+            salvata(risposta.getData(), R.string.pdf_cartella);
+        } catch (IOException e) {
+            avvisa(R.string.pdf_no);
+        } catch (RuntimeException e) {
+            avvisa(R.string.pdf_no);
+        }
+    }
+
+    private void salvata(final Uri u, int dove) {
+        new AlertDialog.Builder(this).setTitle(R.string.pdf_salvato).setMessage(dove)
+                .setPositiveButton(R.string.pdf_apri, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int quale) {
+                        mostra(new Intent(Intent.ACTION_VIEW).setDataAndType(u, PDF).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                    }
+                })
+                .setNeutralButton(R.string.pdf_condividi, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int quale) {
+                        Intent i = new Intent(Intent.ACTION_SEND).setType(PDF).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        i.setClipData(ClipData.newRawUri(null, u));      // passa il permesso di lettura all'app scelta
+                        mostra(Intent.createChooser(i, null));
+                    }
+                })
+                .setNegativeButton(R.string.chiudi, null).show();
+    }
+
+    private void mostra(Intent i) {
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            avvisa(R.string.pdf_lettore);
+        } catch (SecurityException e) {
+            avvisa(R.string.pdf_lettore);
+        }
+    }
+
+    private void avvisa(int messaggio) {
+        Toast.makeText(this, messaggio, Toast.LENGTH_LONG).show();
+    }
+
     /**
      * Scarica le quote per conto della pagina, che da sola potrebbe essere bloccata dal
      * servizio. Parla SOLO con odss-api.com: la chiave personale non puo' andare altrove.
@@ -323,6 +458,37 @@ public class MainActivity extends Activity {
         private static final String SERVIZIO = "https://odss-api.com/api/v1/odds?";
         private static final int MASSIMO = 16 * 1024 * 1024;
         private final ConcurrentHashMap<String, String> corpi = new ConcurrentHashMap<String, String>();
+
+        /** La schedina gia' composta dalla pagina. Accetta solo un PDF, con un nome semplice. */
+        @JavascriptInterface
+        public void salvaPdf(final String nome, String base64) {
+            if (!nome.matches("[A-Za-z0-9_-]{1,60}[.]pdf") || base64.length() > 4 * 1024 * 1024) {
+                return;
+            }
+            final byte[] dati;
+            try {
+                dati = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            if (dati.length < 5 || dati[0] != '%' || dati[1] != 'P' || dati[2] != 'D' || dati[3] != 'F') {
+                return;
+            }
+            final Uri u = Build.VERSION.SDK_INT >= 29 ? neiDownload(nome, dati) : null;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (u == null) {
+                        scegliCartella(nome, dati);
+                    } else {
+                        salvata(u, R.string.pdf_download);
+                    }
+                }
+            });
+        }
 
         /** La pagina sa solo se la chiave c'e': il valore resta nell'app. */
         @JavascriptInterface
@@ -461,17 +627,6 @@ public class MainActivity extends Activity {
             }
             avviso.setVisibility(View.GONE);
             pronta = true;
-            final SharedPreferences scelte = getSharedPreferences("scelte", MODE_PRIVATE);
-            if (!scelte.getBoolean("snai", false)) {
-                v.evaluateJavascript(SCEGLI_SNAI, new ValueCallback<String>() {
-                    @Override
-                    public void onReceiveValue(String fatto) {
-                        if ("true".equals(fatto)) {
-                            scelte.edit().putBoolean("snai", true).apply();
-                        }
-                    }
-                });
-            }
             if (appenaSalvata) {              // chiave salvata prima che la pagina fosse pronta
                 v.evaluateJavascript(CHIAVE_SALVATA, null);
             }

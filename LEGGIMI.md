@@ -61,6 +61,7 @@ Compaiono da sole sotto 1, X, 2 e Over/Under 2.5 appena football-data.co.uk le p
 - **Tipo di giocate, segni fissi**: solo 1, X e 2, mai la doppia chance. *Fissi normali e combo* mette almeno una combo (1 + Over, 2 + GG); le altre due voci tengono solo i normali o solo le combo. Prova coi fissi normali, quota 8 e almeno 3 partite, 2.221 schedine: dichiarato 10,2%, vinto 11,1%.
 - **Tipo di giocate, solo risultati esatti**: la probabilità viene dalle quote dei risultati esatti (Eurobet e Sportium). Ognuno paga in genere 6 o più, quindi con tre partite si parte da una quota intorno a 200: se hai chiesto meno, l'app lo scrive. Per quote basse scegli *Almeno 1* o *Almeno 2*. Il pareggio non viene proposto se la favorita vince almeno una volta su due. Prova su 11.406 partite con le quote 1X2 e Under/Over (quelle dei risultati esatti del passato non ci sono): dichiarato 12,6%, uscito 12,2%.
 - La vincita mostrata si ferma a 50.000 €, il massimo per schedina in Italia (D.M. 1 agosto 2022 n. 145).
+- **Salva schedina (PDF)**, sotto la schedina, crea un foglio A4 con partite, date, giocate, quote, bookmaker, probabilità, puntata e vincita. Il file si compone nel telefono e non passa dalla rete. Dal browser finisce nei Download; dall'app Android serve Giornata 1.4, che lo mette nei Download e permette di aprirlo o condividerlo (su Android 7, 8 e 9 chiede in quale cartella).
 - In ogni scheda **Combo e risultati esatti** mostra probabilità e quota giusta (il punto di pareggio). Con le quote del bookmaker i numeri si ricalcolano e diventano più precisi.
 - Con **Eurobet** (il bookmaker di partenza) arrivano anche le quote di combo e risultati esatti, e la schedina può usare le combo: si sceglie in **Tipo di giocate**. Eurobet però nel servizio non ha la doppia chance semplice (1X, X2, 12).
 - **Sportium** ha la doppia chance e i risultati esatti, ma non le combo.
@@ -75,14 +76,14 @@ Compaiono da sole sotto 1, X, 2 e Over/Under 2.5 appena football-data.co.uk le p
 I bookmaker italiani non offrono un servizio pubblico per le quote. L'app usa odss-api.com, che raccoglie i bookmaker italiani, con una **chiave personale**:
 
 1. Crea la chiave gratuita su https://odss-api.com/en/signup.
-2. Copia la chiave e apri l'app Android Giornata 1.3: la finestra **Quote SNAI** compare da sola finché la chiave manca. Tocca **Incolla** e **Salva**; dopo non la chiede più. Nel browser invece tocca **Facoltativo: quote Eurobet e SNAI** in fondo alla pagina.
+2. Copia la chiave e apri l'app Android Giornata: la finestra **Quote dei bookmaker** (**Quote SNAI** nella 1.3) compare da sola finché la chiave manca. Tocca **Incolla** e **Salva**; dopo non la chiede più. Nel browser invece tocca **Facoltativo: quote Eurobet e SNAI** in fondo alla pagina.
 
 - Il piano gratuito ha 500 richieste al mese. La prima lettura, e poi una ogni 3 ore, scarica tutto il listino del bookmaker fino all'ultima partita in pagina (di solito 1 o 2 richieste); gli aggiornamenti nel mezzo chiedono solo le tue partite e ne usano una. Con la pagina aperta l'app aggiorna ogni 15 minuti (3 minuti da 10.000 richieste al mese, 1 minuto da 100.000); le ultime 20 restano per il pulsante **Aggiorna ora**.
 - Il bookmaker si sceglie nel pannello **Quote**; quando ne scegli uno nuovo l'app scarica le sue quote, quindi consuma 1 o 2 richieste.
 - Nell'app Android la chiave si incolla una volta in una finestra dell'app e viene cifrata con Android Keystore: nemmeno la pagina può leggerla.
 - Non scrivere mai la chiave nel codice o nell'APK: chi ha il file la può estrarre.
 - Chiave e quote restano nel telefono. **Non metterle nel repository**: la licenza gratuita permette l'uso personale, non di mostrare le quote ad altri.
-- Se il browser non riesce a leggere il servizio, serve l'app Android Giornata 1.3, che lo contatta direttamente (sorgente in `android/`).
+- Se il browser non riesce a leggere il servizio, serve l'app Android Giornata, che lo contatta direttamente (sorgente in `android/`).
 - Accanto a ogni partita ci sono giorno e ora. Finché il calendario pubblico non li conferma si legge "ora da confermare"; con le quote attive arrivano dal bookmaker e le partite si rimettono in ordine.
 - Una quota compare solo se squadre e orario coincidono con certezza. Altrimenti la scheda scrive "partita non trovata" e il pannello **Quote** elenca tutte le partite rimaste senza quota.
 
