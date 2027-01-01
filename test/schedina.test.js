@@ -59,4 +59,18 @@ for (let giro = 0; giro < 40; giro++) {
   if (top) { assert(x && x.giocate.length === 6 && new Set(x.giocate.map(g => g.id)).size === 6 && x.quota >= quota * 0.9999 && x.prob >= top * 0.96, `${x?.prob} ${top}`); if (una) assert(x.giocate.some(g => g.k.includes('+'))); }
 }
 const alta = S.componiTutte({ partite: Array.from({ length: 12 }, (_, i) => ({ id: i, t: i, esiti: [{ k: '1X', p: 0.75, o: 1.27 }, { k: '1', p: 0.5, o: 1.9 }] })), quota: 8 }); assert(alta.sopra && alta.giocate.length === 12 && alta.giocate.every(g => g.k === '1X'));
+// segni fissi e risultati esatti: solo quelli, e mai contro una favorita netta
+const fis = (q, t) => S.esiti(q, mboro, true, t, [2.0, 0.9, -0.08]).map(e => e.k).sort(), conGol = { ...boro, 'cs:1-1': 8, 'cs:1-0': 8, 'cs:2-0': 7.5, 'cs:2-1': 8.5, 'cs:0-1': 19 };
+assert.deepStrictEqual(fis(conGol, 'fissi'), ['1', '1+O1.5']); assert.deepStrictEqual(fis(conGol, 'fissisoli'), ['1']); assert.deepStrictEqual(fis(conGol, 'fissicombo'), ['1+O1.5']);
+assert.deepStrictEqual(fis(conGol, 'esatti'), ['cs:1-0', 'cs:2-0', 'cs:2-1']); for (const t of ['tutte', 'una', 'combo', 'semplici']) assert(!fis(conGol, t).some(k => k.startsWith('cs:')));
+const pari = S.esiti({ 1: 2.3, X: 3.2, 2: 3.2, 'cs:1-1': 6, 'cs:1-0': 7.5, 'cs:0-1': 9.5 }, { 1: 0.42, X: 0.29, 2: 0.29 }, true, 'esatti', [1.45, 1.15, -0.08]).map(e => e.k); assert(pari.includes('cs:1-1') && pari.includes('cs:1-0') && !pari.includes('cs:0-1'));
+// con tanti risultati quotati decidono le loro quote: Roma - Frosinone, 2-1 a 8,78 prima di 2-0 a 12,16
+const roma = S.esiti({ 1: 1.55, X: 4.2, 2: 5.5, 'O2.5': 1.6, 'U2.5': 2.3, GG: 1.85, NG: 1.9, 'cs:1-1': 9.6, 'cs:2-0': 12.16, 'cs:2-1': 8.78, 'cs:1-0': 13, 'cs:3-1': 11, 'cs:3-0': 14, 'cs:2-2': 12.7, 'cs:0-0': 21, 'cs:0-1': 19, 'cs:1-2': 15 }, { 1: 0.59, X: 0.21, 2: 0.2 }, true, 'esatti', [2.3644, 1.3845, -0.08]).sort((a, b) => b.p - a.p);
+assert.strictEqual(roma[0].k, 'cs:2-1'); assert(roma.every((e, i) => !i || e.o >= roma[i - 1].o) && roma.every(e => e.p * e.o <= 0.9001));
+// le piu' probabili: confronto con tutte le combinazioni, anche con una combo obbligatoria
+for (let giro = 0; giro < 40; giro++) {
+  const v = Array.from({ length: 6 }, (_, i) => ({ id: 'g' + i, t: i, esiti: ['1', '2', '1+GG'].filter((_, j) => j < 2 || caso() > 0.4).map(k => ({ k, p: 0.1 + 0.5 * caso(), o: 3 })) })), n = 1 + giro % 4, una = giro % 2 === 1; let top = 0;
+  const tutte = (i, m, b, c) => { if (i === 6) { if (m === n && (c || !una)) top = Math.max(top, b); return; } tutte(i + 1, m, b, c); for (const e of v[i].esiti) tutte(i + 1, m + 1, b * e.p, c || e.k.includes('+')); };
+  tutte(0, 0, 1, false); const x = S.piuProbabili({ partite: v, minimo: n, unaCombo: una }); if (top) { assert.strictEqual(x.giocate.length, n); vicino(x.prob, top); } else assert.strictEqual(x, null);
+}
 console.log('schedina ok');

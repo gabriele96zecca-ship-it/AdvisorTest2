@@ -19,6 +19,7 @@ SCHEDINA = "SCHEDINA"
 SCRIPT = ("quote.js", "schedina.js")
 
 # Prova su 11.406 partite dal 2008 al 2019 (5 campionati maggiori) con quote reali 1X2 e Over/Under 2.5.
+ESATTI = {"n": "11.406", "detto": "12,6", "uscito": "12,2", "tre": "circa 1 volta su 400"}
 SCHEDINE = {"n": "3.390", "detta": "10,4", "vinta": "10,9", "resa": 89, "resa5": 73, "tutte": 54}
 
 EXTRA = """
@@ -159,8 +160,8 @@ def schedina(preds: list[dict]) -> str:
 <div><label for="s-dove">Partite di</label><select id="s-dove">{dove}<option value="{TUTTE}">Tutti i campionati</option></select></div>
 <div><label for="s-quotatot">Quota totale</label><div class="chip"><input id="s-quotatot" inputmode="decimal" autocomplete="off" value="8">{chip}</div></div>
 <div class="due"><div><label for="s-puntata">Puntata in euro</label><input id="s-puntata" inputmode="decimal" autocomplete="off" value="5"></div>
-<div><label for="s-numero">Quante partite</label><select id="s-numero"><option value="3">Almeno 3</option><option value="4">Almeno 4</option><option value="5">Almeno 5</option><option value="6">Almeno 6</option><option value="tutte">Tutte</option></select></div></div>
-<div><label for="s-tipo">Tipo di giocate</label><select id="s-tipo"><option value="tutte">Semplici e combo, le migliori</option><option value="una">Con almeno una combo</option><option value="combo">Solo combo</option><option value="semplici">Solo semplici</option></select></div>
+<div><label for="s-numero">Quante partite</label><select id="s-numero"><option value="1">Almeno 1</option><option value="2">Almeno 2</option><option value="3" selected>Almeno 3</option><option value="4">Almeno 4</option><option value="5">Almeno 5</option><option value="6">Almeno 6</option><option value="tutte">Tutte</option></select></div></div>
+<div><label for="s-tipo">Tipo di giocate</label><select id="s-tipo"><option value="tutte">Semplici e combo, le migliori</option><option value="una">Con almeno una combo</option><option value="combo">Solo combo</option><option value="semplici">Solo semplici</option><optgroup label="Segni fissi, senza doppia chance"><option value="fissi">Fissi normali e combo</option><option value="fissisoli">Solo fissi normali: 1, X, 2</option><option value="fissicombo">Solo fissi in combo: 1 + Over</option></optgroup><optgroup label="Gol"><option value="esatti">Solo risultati esatti: 1-0, 2-1</option></optgroup></select></div>
 <details><summary>Aggiungi una combo o un risultato esatto</summary><p class="t">Se la quota non compare da sola, o vuoi quella precisa, leggila nell\'app del bookmaker e scrivila.</p>
 <div><label for="s-mpartita">Partita</label><select id="s-mpartita"></select></div><div><label for="s-mgiocata">Giocata</label><select id="s-mgiocata"></select></div>
 <div><label for="s-mquota">Quota che vedi</label><div class="chip"><input id="s-mquota" inputmode="decimal" autocomplete="off"><button type="button" id="s-aggiungi">Aggiungi</button></div></div>
@@ -170,6 +171,7 @@ def schedina(preds: list[dict]) -> str:
 <p><b>Quanto rende davvero.</b> Su {SCHEDINE["n"]} schedine di prova a quota 8, fatte con partite e quote vere del passato, ne dichiarava vincenti il {SCHEDINE["detta"]}% e ne ha vinte il {SCHEDINE["vinta"]}%.
 Su 100 € giocati ne sono tornati {SCHEDINE["resa"]}. Più partite metti, più si perde: con almeno 5 ne tornavano {SCHEDINE["resa5"]}, con tutte quelle di un campionato {SCHEDINE["tutte"]}. La prova riguarda le giocate semplici.</p>
 <p><b>Le combo costano di più.</b> Su quelle di Eurobet il margine è circa il 16%, contro il 5% di una giocata semplice: con tre combo tornano in media 59 € su 100.</p>
+<p><b>I risultati esatti escono di rado.</b> Su {ESATTI["n"]} partite passate il più probabile, calcolato dalle quote 1X2 e Under/Over, doveva uscire il {ESATTI["detto"]}% delle volte ed è uscito il {ESATTI["uscito"]}%. Tre insieme si prendono {ESATTI["tre"]}.</p>
 <p>Il gioco è vietato ai minori di 18 anni e può causare dipendenza. Gioca solo quello che puoi permetterti di perdere.</p></div></div>"""
 
 

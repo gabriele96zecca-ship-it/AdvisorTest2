@@ -84,7 +84,7 @@ class Server(Base):
         tutte = (self.dest / "c" / "TUTTE.html").read_text(encoding="utf-8")
         self.assertEqual(tutte.count("data-a="), 45 + 1)
         scheda = (self.dest / "c" / "SCHEDINA.html").read_text(encoding="utf-8")
-        self.assertEqual(scheda.count("<option"), 5 + 1 + 5 + 4)          # campionati, tutti, quante partite, tipo
+        self.assertEqual(scheda.count("<option"), 5 + 1 + 7 + 8)          # campionati, tutti, quante partite, tipo
         self.assertIn('data-a="SCHEDINA"', (self.dest / "c" / "I1.html").read_text(encoding="utf-8"))
         self.assertIn("45 partite in 5 campionati", tutte)
         serie_a = (self.dest / "c" / "I1.html").read_text(encoding="utf-8")
