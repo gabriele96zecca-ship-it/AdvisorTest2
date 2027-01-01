@@ -40,14 +40,15 @@ const Schedina = (() => {
 
   // ---------------------------------------------------------------- scelta delle giocate
   // Un solo esito per partita. Programmazione dinamica su numero di giocate e quota totale (passi dell'1%).
-  // Accetta fino al 15% sopra la quota chiesta; se le partite sono poche e non ci arriva, allarga.
+  // Accetta fino al 15% sopra la quota chiesta; se le partite sono poche e non ci arriva, allarga. Mai oltre il tetto.
   const componi = x => { for (const largo of [1.15, 1.35, 1.7]) { const r = componiEntro(x, largo); if (r) return r; } return null; };
-  const componiEntro = ({ partite, quota, minimo = 3, massimo = 6, fisse = [], unaCombo = false }, largo) => {
+  const componiEntro = ({ partite, quota, minimo = 3, massimo = 6, fisse = [], unaCombo = false, tetto = Infinity }, largo) => {
     const base = fisse.reduce((t, g) => t * g.o, 1), resta = quota / base, min = Math.max(minimo - fisse.length, 0), max = Math.max(massimo, minimo) - fisse.length;
     const chiudi = g => g.length ? { giocate: g, quota: g.reduce((t, x) => t * x.o, 1), prob: g.reduce((t, x) => t * x.p, 1) } : null;
+    if (base > tetto * 1.000001) return null;
     if (resta <= 1.0001 && !min) return !unaCombo || fisse.some(g => g.k.includes('+')) ? chiudi(fisse) : null;
     // Quota in logaritmo, a gradini dell'1% contati dalla quota chiesta: chi ci arriva e chi no non finiscono mai nello stesso gradino.
-    const P = 0.01, L = Math.log(resta) - 1e-9, alto = Math.max(Math.log(resta * largo), P), usate = new Set(fisse.map(g => g.id));
+    const P = 0.01, L = Math.log(resta) - 1e-9, alto = Math.min(Math.max(Math.log(resta * largo), P), Math.log(tetto / base) + 1e-9), usate = new Set(fisse.map(g => g.id));
     const eCombo = k => k.includes('+'), gia = !unaCombo || fisse.some(g => eCombo(g.k));
     let stati = new Map([[-1, { n: 0, l: 0, v: 0, c: gia, g: null }]]);
     const giro = partite.filter(m => !usate.has(m.id)); let mancano = giro.length;
@@ -96,12 +97,18 @@ const Schedina = (() => {
     const giocate = [...fisse, ...v].sort((a, b) => a.m.t - b.m.t);
     return giocate.length ? { giocate, quota: giocate.reduce((t, x) => t * x.o, 1), prob: giocate.reduce((t, x) => t * x.p, 1) } : null;
   };
+  // La schedina piu' probabile se non supera il tetto, altrimenti la migliore che ci sta: si cerca fra le partite che pagano meno.
+  const entroTetto = (x, r) => {
+    const { quota, minimo, tetto = Infinity } = x, segna = y => y && { ...y, sopra: y.quota > quota * 1.15 }; if (r.quota <= tetto) return segna(r);
+    const minima = p => Math.min(...p.esiti.map(e => e.o)), partite = [...x.partite].sort((a, b) => minima(a) - minima(b)).slice(0, Math.max(2 * minimo, 12));
+    return segna(componiEntro({ ...x, partite }, tetto / quota));
+  };
   // Tutte le partite del campionato, una giocata ciascuna. Se gia' prendendo sempre l'esito piu' probabile si supera la quota
   // chiesta, quella e' la schedina piu' probabile che ci arriva; altrimenti si cerca la combinazione giusta.
   const componiTutte = x => {
     const altre = x.partite.filter(p => !(x.fisse || []).some(g => g.id === p.id)), n = altre.length + (x.fisse || []).length, r = piuProbabili({ ...x, minimo: n });
     if (!r) return null;
-    return r.quota >= x.quota ? { ...r, sopra: r.quota > x.quota * 1.15 } : componi({ ...x, partite: altre, minimo: n, massimo: n });
+    return r.quota >= x.quota ? entroTetto({ ...x, massimo: n, minimo: n }, r) : componi({ ...x, partite: altre, minimo: n, massimo: n });
   };
   // Esiti che possono entrare: quotati, credibili e che il modello non vede molto peggio delle quote. Combo e risultati esatti
   // si contano sulle matrici dei risultati, una dalle quote e una dal modello.
@@ -133,7 +140,7 @@ const Schedina = (() => {
 
   // ---------------------------------------------------------------- pagina
   const M = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* vietata */ } } };
-  const euro = v => v.toLocaleString('it-IT', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) + ' €', num = v => v.toFixed(2).replace('.', ','), totale = v => v >= 1e9 ? Math.round(v / 1e9).toLocaleString('it-IT') + ' mld' : v >= 1e6 ? Math.round(v / 1e6) + ' mln' : v >= 1000 ? Math.round(v).toLocaleString('it-IT') : num(v),
+  const euro = v => v.toLocaleString('it-IT', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) + ' €', num = v => v.toFixed(2).replace('.', ','), totale = v => v >= 1e6 ? Math.round(v / 1e6) + ' mln' : v >= 1000 ? Math.round(v).toLocaleString('it-IT') : num(v),
     perc = v => v < 0.0001 ? 'meno dello 0,01%' : (100 * v).toFixed(v < 0.01 ? 2 : v < 0.1 ? 1 : 0).replace('.', ',') + '%', quando = t => new Date(t).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const valore = t => { const v = parseFloat(String(t).trim().replace(',', '.')); return Number.isFinite(v) ? v : NaN; };
   let dati = null, fisse = [], viste = new Set(), mostrate = new Set(), tolte = new Set(), ultima = null, $ = null;
@@ -156,13 +163,18 @@ const Schedina = (() => {
   const avviso = testo => { ultima = null; $('esito').replaceChildren(el('p', testo, 'vuoto')); };
 
   const firma = r => r.giocate.map(g => g.id + ':' + g.k).sort().join();
-  const MASSIMA = 50000;      // vincita massima per schedina in Italia, D.M. 1 agosto 2022 n. 145
+  // Oltre questa vincita i siti italiani non accettano la schedina (D.M. 1 agosto 2022 n. 145): non si propone.
+  const MASSIMA = 50000;
+  const troppa = (x, r, puntata) => {
+    let k = r.giocate.length - 1; for (; k > fisse.length; k--) { const t = piuProbabili({ ...x, minimo: k }); if (t && t.quota <= x.tetto) break; }
+    const bassa = Math.floor(MASSIMA / r.quota * 100) / 100, modi = [k > 0 && k >= fisse.length && `scegli "Almeno ${Math.min(k, 6)}" in Quante partite`, bassa >= 1 && `abbassa la puntata a ${euro(bassa)}`].filter(Boolean);
+    avviso(`Con ${r.giocate.length} giocate di questo tipo e ${euro(puntata)} la vincita supera 50.000 €: i siti non accettano la schedina. ${modi.length ? `Per rientrare: ${modi.join(', oppure ')}.` : 'Togli qualche giocata inserita a mano.'}`);
+  };
   // Tutto quello che si legge sulla schedina, una volta sola: lo usano la pagina e il PDF.
   const foglio = (r, puntata) => {
-    const libro = globalThis.Quote.nome(), aiuto = globalThis.Quote.nome(true), pagata = Math.min(puntata * r.quota, MASSIMA), lette = new Date(globalThis.Quote.quando()), ora = { hour: '2-digit', minute: '2-digit' }, note = [];
+    const libro = globalThis.Quote.nome(), aiuto = globalThis.Quote.nome(true), pagata = puntata * r.quota, lette = new Date(globalThis.Quote.quando()), ora = { hour: '2-digit', minute: '2-digit' }, note = [];
     if (r.giocate.some(g => g.altrui)) note.push(`Le quote con scritto ${aiuto} non sono di ${libro}: lì possono essere un po' diverse, e quindi anche il totale.`);
     const consiglio = !r.sopra ? '' : r.giocate.length > 1 ? `Con ${r.giocate.length} giocate di questo tipo si parte da una quota più alta di quella che hai chiesto: per abbassarla scegli meno partite.` : 'Una giocata di questo tipo paga già più della quota che hai chiesto.'; if (consiglio) note.push(consiglio);
-    if (puntata * r.quota > MASSIMA) note.push('In Italia una schedina può pagare al massimo 50.000 €, anche se la quota darebbe di più.');
     if (r.fuori?.length) note.push(`Fuori dalla schedina: ${r.fuori.join(', ')}.`);
     return {
       creata: `${new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })} alle ${new Date().toLocaleTimeString('it-IT', ora)}`, quota: totale(r.quota), puntata: euro(puntata), vincita: euro(Math.round(pagata * 100) / 100), note, consiglio, lette: lette.toLocaleString('it-IT', { day: 'numeric', month: 'short', ...ora }),
@@ -200,8 +212,9 @@ const Schedina = (() => {
     }).filter(p => p.esiti.length);
     let partite = scelte(); if (viste.size && partite.every(p => p.ripete)) { viste.clear(); partite = scelte(); }
     const dentro = new Set([...partite, ...fisse].map(p => p.id)); if (dentro.size < 2) return avviso('In questo campionato non ci sono abbastanza partite con le quote: scegline un altro.');
-    const x = { partite, quota, fisse, unaCombo: mista(tipo) }; let r = componiTutte(x);
+    const x = { partite, quota, fisse, unaCombo: mista(tipo), tetto: MASSIMA / puntata }; let r = componiTutte(x);
     if (!r && viste.size) { viste.clear(); r = componiTutte({ ...x, partite: partite = scelte() }); }
+    const minima = !r && piuProbabili({ ...x, partite, minimo: dentro.size }); if (minima && minima.quota > x.tetto) return troppa({ ...x, partite }, minima, puntata);
     if (!r) return avviso(`Con tutte le ${dentro.size} partite non si arriva a quota ${num(quota)} senza giocate troppo azzardate: abbassala un po'.`);
     const c = dati.campionati.find(y => y.codice === codice), fuori = c.partite.map((p, i) => ({ p, id: `${codice}-${i}` })).filter(y => !dentro.has(y.id) && !tolte.has(y.id))
       .map(({ p, id }) => `${p.casa} - ${p.ospite} (${p.orario_confermato && Date.parse(p.inizio) < Date.now() + 12e4 ? 'già iniziata' : tutte.some(t => t.id === id) ? (tipo === 'esatti' ? 'senza risultati esatti' : /combo/.test(tipo) ? 'senza combo' : 'nessuna giocata adatta') : 'senza quota o già iniziata'})`);
@@ -215,16 +228,19 @@ const Schedina = (() => {
     try { await carica(); } catch { return avviso('Non riesco a leggere le partite. Controlla la connessione e riprova.'); }
     if (!globalThis.Quote.quando()) return stato();
     const tutte = pronte(codice), libro = globalThis.Quote.nome(), resta = quota / fisse.reduce((t, g) => t * g.o, 1), va = equilibrio(resta, minimo - fisse.length, tipo);
+    const tetto = MASSIMA / puntata, aMano = fisse.reduce((t, g) => t * g.o, 1);
+    if (quota > tetto) return avviso(`Con ${euro(puntata)} a quota ${num(quota)} vinceresti ${euro(Math.round(puntata * quota))}: oltre 50.000 € i siti non accettano la schedina. Abbassa la puntata o la quota.`);
     if (ogni && codice === 'TUTTE') return avviso('"Tutte" vale per un campionato alla volta: sceglilo in "Partite di".');
-    if (!ogni && fisse.length && fisse.reduce((t, g) => t * g.o, 1) > quota * 1.15) return avviso(`Le giocate inserite a mano superano già la quota ${num(quota)}: alza la quota totale o togline una.`);
+    if (!ogni && fisse.length && aMano > quota * 1.15) return avviso(`Le giocate inserite a mano superano già la quota ${num(quota)}: alza la quota totale o togline una.`);
     const serve = tipo === 'esatti' ? TIPI.esatti : tipo.startsWith('fissi') ? TIPI.fissicombo : TIPI.combo;
     if (!['tutte', 'semplici', 'fissisoli'].includes(tipo) && !tutte.some(p => Object.keys({ ...p.o, ...p.o2 }).some(k => serve.test(k)))) return avviso(`Per queste partite non ci sono ancora quote per ${tipo === 'esatti' ? 'i risultati esatti' : 'le combo'}: prova con più campionati.`);
     if (ogni) return intero(tutte, { quota, puntata, codice, tipo, altra });
-    const pronti = {}, lista = stretto => pronti[stretto] ||= tutte.filter(p => !tolte.has(p.id)).map(p => ({ ...p, esiti: tutti(p, stretto, tipo) }));
+    let alta = null; const pronti = {}, lista = stretto => pronti[stretto] ||= tutte.filter(p => !tolte.has(p.id)).map(p => ({ ...p, esiti: tutti(p, stretto, tipo) }));
     const cerca = ([stretto, pari, sopra], si = () => true) => {
-      const x = { quota, minimo, fisse, unaCombo: mista(tipo), partite: lista(stretto).map(p => ({ ...p, esiti: p.esiti.filter(e => (!pari || va(e)) && si(p.id, e.k)) })).filter(p => p.esiti.length) };
+      const x = { quota, minimo, fisse, unaCombo: mista(tipo), tetto, partite: lista(stretto).map(p => ({ ...p, esiti: p.esiti.filter(e => (!pari || va(e)) && si(p.id, e.k)) })).filter(p => p.esiti.length) };
       if (!sopra) return componi(x);
-      const r = piuProbabili(x); return r && r.quota >= quota ? { ...r, sopra: r.quota > quota * 1.15 } : null;
+      const r = piuProbabili(x); if (!r || r.quota < quota) return null;
+      if (r.quota > tetto) alta ||= [x, r]; return entroTetto(x, r);
     };
     // Dalla regola piu' severa alla piu' larga: con poche partite meglio sbilanciata che niente. Le ultime due servono quando
     // si parte gia' sopra la quota chiesta (risultati esatti, tanti segni fissi): valgono le giocate piu' probabili.
@@ -237,6 +253,7 @@ const Schedina = (() => {
       if (!r) { viste.clear(); mostrate.clear(); r = { ...prima, stessa: altra && ultima && firma(prima) === firma(ultima) }; }
     }
     if (r) return disegna(r, puntata);
+    if (alta) return troppa(...alta, puntata);
     const n = tutte.filter(p => !tolte.has(p.id)).length;
     avviso(n + fisse.length < minimo ? `Con le quote ${libro} ci sono solo ${n} partite in questo campionato: scegli più campionati o meno partite.`
       : 'Nessuna combinazione arriva a questa quota: prova con più campionati o con una quota diversa.');
@@ -298,7 +315,7 @@ const Schedina = (() => {
       if (o) t[1].append(' ', el('small', `paga ${num(o)}`, 'q')); else if (altro?.o[r.dataset.c]) t[1].append(' ', el('small', `${nomeAltro} ${num(altro.o[r.dataset.c])}`, 'q'));
     }
   };
-  return { avvia, aggiornata: stato, combo, componi, componiTutte, piuProbabili, esiti, tutti, equilibrio, senzaMargine, matrice, prob, nome };
+  return { avvia, aggiornata: stato, combo, componi, componiTutte, piuProbabili, entroTetto, esiti, tutti, equilibrio, senzaMargine, matrice, prob, nome };
 })();
 globalThis.Schedina = Schedina;
 if (typeof module !== 'undefined') module.exports = Schedina;

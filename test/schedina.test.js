@@ -73,4 +73,13 @@ for (let giro = 0; giro < 40; giro++) {
   const tutte = (i, m, b, c) => { if (i === 6) { if (m === n && (c || !una)) top = Math.max(top, b); return; } tutte(i + 1, m, b, c); for (const e of v[i].esiti) tutte(i + 1, m + 1, b * e.p, c || e.k.includes('+')); };
   tutte(0, 0, 1, false); const x = S.piuProbabili({ partite: v, minimo: n, unaCombo: una }); if (top) { assert.strictEqual(x.giocate.length, n); vicino(x.prob, top); } else assert.strictEqual(x, null);
 }
+// tetto: nessuna schedina lo supera e, se ce n'e' una che ci sta, si trova la piu' probabile (confronto con tutte)
+for (let giro = 0; giro < 60; giro++) {
+  const v = Array.from({ length: 5 }, (_, i) => ({ id: 'z' + i, t: i, esiti: [0, 1, 2].map(j => { const x = 0.07 + 0.11 * caso(); return { k: 'cs:' + j + '-0', p: x, o: (0.7 + 0.2 * caso()) / x }; }) })), n = 3 + giro % 3, quota = 8, tetto = [250, 900, 4000][giro % 3] * (0.5 + caso()); let top = 0;
+  const tutte = (i, m, a, b) => { if (i === 5) { if (m >= n && a >= quota && a <= tetto) top = Math.max(top, b); return; } tutte(i + 1, m, a, b); for (const e of v[i].esiti) tutte(i + 1, m + 1, a * e.o, b * e.p); };
+  tutte(0, 0, 1, 1); const x = { partite: v, quota, minimo: n, tetto }, y = S.entroTetto(x, S.piuProbabili(x));
+  if (top) assert(y && y.quota <= tetto * 1.000001 && y.giocate.length >= n && y.prob >= top * 0.95, `${y?.prob} ${top}`); else assert(!y);
+  const z = S.componiTutte({ partite: v, quota, tetto }); assert(!z || (z.quota <= tetto * 1.000001 && z.giocate.length === 5)); const w = S.componi({ partite: v, quota: 200, tetto: 210 }); assert(!w || w.quota <= 210.001);
+}
+assert.strictEqual(S.componi({ partite, quota: 2, minimo: 1, fisse: [fissa], tetto: 2.4 }), null);
 console.log('schedina ok');
